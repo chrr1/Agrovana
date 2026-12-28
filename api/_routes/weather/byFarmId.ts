@@ -1,8 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { authenticateRequest } from '../_lib/auth.js';
-import { getSupabaseAdmin } from '../_lib/supabase.js';
-import { sendError, sendJson } from '../_lib/validation.js';
-import { getWeatherForFarm } from '../_lib/weather.js';
+import { authenticateRequest } from '../../_lib/auth.js';
+import { getSupabaseAdmin } from '../../_lib/supabase.js';
+import { sendError, sendJson } from '../../_lib/validation.js';
+import { getWeatherForFarm } from '../../_lib/weather.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'GET') {
@@ -49,7 +49,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return sendJson(res, 200, weather);
   }
 
-  // Demo mode default coordinates (Karawang / Subang)
   const locationName =
     farmId === 'farm-2' ? 'Subang, Jawa Barat' : 'Karawang, Jawa Barat';
   const latitude = farmId === 'farm-2' ? -6.5715 : -6.3227;

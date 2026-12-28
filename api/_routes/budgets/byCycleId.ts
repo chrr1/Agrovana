@@ -1,11 +1,11 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { authenticateRequest } from '../_lib/auth.js';
-import { getSupabaseAdmin } from '../_lib/supabase.js';
+import { authenticateRequest } from '../../_lib/auth.js';
+import { getSupabaseAdmin } from '../../_lib/supabase.js';
 import {
   UpdateBudgetSchema,
   sendError,
   sendJson,
-} from '../_lib/validation.js';
+} from '../../_lib/validation.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const auth = await authenticateRequest(req);
@@ -50,7 +50,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return sendError(res, 400, 'Data anggaran tidak valid.', parsed.error.flatten());
     }
 
-    // Verify ownership by crop_cycle_id or budget id
     const { data: cycle } = await adminClient
       .from('crop_cycles')
       .select('id, farms!inner(user_id)')

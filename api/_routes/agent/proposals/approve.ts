@@ -48,7 +48,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     });
   }
 
-  // Verify ownership and pending status (idempotency guard)
   const { data: proposal, error: fetchError } = await adminClient
     .from('plan_proposals')
     .select('*, crop_cycles!inner(id, planting_date, farms!inner(user_id))')
@@ -87,7 +86,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       : c;
   });
 
-  // Load current tasks & budget for final backend validation before committing
   const [{ data: tasksData }, { data: budgetData }] = await Promise.all([
     adminClient
       .from('farm_tasks')
@@ -122,7 +120,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     );
   }
 
-  // Apply task updates
   for (const change of finalChanges) {
     const { error: updateErr } = await adminClient
       .from('farm_tasks')

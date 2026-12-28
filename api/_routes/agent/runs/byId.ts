@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { authenticateRequest } from '../../_lib/auth.js';
-import { getSupabaseAdmin } from '../../_lib/supabase.js';
-import { sendError, sendJson } from '../../_lib/validation.js';
+import { authenticateRequest } from '../../../_lib/auth.js';
+import { getSupabaseAdmin } from '../../../_lib/supabase.js';
+import { sendError, sendJson } from '../../../_lib/validation.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'GET') {
