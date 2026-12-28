@@ -1,12 +1,23 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { CalendarDays, CheckCircle2, Clock, Plus, Sprout } from 'lucide-react';
-import type { CropCycle, Farm, FarmTask, TaskStatus } from '../types/agrovana';
+import type {
+  CropCycle,
+  Farm,
+  FarmTask,
+  GrowthStage,
+  TaskStatus,
+} from '../types/agrovana';
 import { formatRupiah, GROWTH_STAGES } from '../data/mockData';
 
 interface SchedulePageProps {
   farms: Farm[];
   cycles: CropCycle[];
   tasks: FarmTask[];
+  onCreateCycle: (
+    cycle: Omit<CropCycle, 'id'>,
+    generateInitialTasks: boolean
+  ) => Promise<void> | void;
+  onUpdateCycleStage: (cycleId: string, stage: GrowthStage) => Promise<void> | void;
   onAddTask: (task: Omit<FarmTask, 'id'>) => void;
   onUpdateTaskStatus: (taskId: string, status: TaskStatus) => void;
 }
@@ -23,20 +34,76 @@ export function SchedulePage({
   farms,
   cycles,
   tasks,
+  onCreateCycle,
+  onUpdateCycleStage,
   onAddTask,
   onUpdateTaskStatus,
 }: SchedulePageProps) {
-  const activeCycle = cycles[0];
-  const activeFarm = farms.find((f) => f.id === activeCycle?.farm_id);
+  const [selectedFarmId, setSelectedFarmId] = useState(farms[0]?.id ?? '');
+  const [showNewCycleForm, setShowNewCycleForm] = useState(false);
 
+  useEffect(() => {
+    if (farms.length === 0) {
+      setSelectedFarmId('');
+      return;
+    }
+    if (!farms.some((f) => f.id === selectedFarmId)) {
+      setSelectedFarmId(farms[0].id);
+    }
+  }, [farms, selectedFarmId]);
+
+  const activeFarm = farms.find((f) => f.id === selectedFarmId) ?? farms[0];
+  const farmCycles = activeFarm
+    ? cycles.filter((c) => c.farm_id === activeFarm.id)
+    : [];
+  const activeCycle = farmCycles.find((c) => c.status === 'active') ?? farmCycles[0];
+  const cycleTasks = activeCycle
+    ? tasks.filter((t) => t.crop_cycle_id === activeCycle.id)
+    : [];
+
+  // Cycle form state
+  const [variety, setVariety] = useState('Inpari 32 HDB');
+  const [plantingDate, setPlantingDate] = useState(
+    new Date().toISOString().slice(0, 10)
+  );
+  const [initialStage, setInitialStage] = useState<GrowthStage>('penanaman');
+  const [plantNotes, setPlantNotes] = useState('');
+  const [autoGenerateTasks, setAutoGenerateTasks] = useState(true);
+  const [creatingCycle, setCreatingCycle] = useState(false);
+
+  // Task form state
   const [title, setTitle] = useState('');
-  const [date, setDate] = useState('2027-01-05');
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [cost, setCost] = useState('350000');
   const [taskType, setTaskType] = useState<FarmTask['task_type']>('pemeliharaan');
 
   const currentStageIndex = GROWTH_STAGES.findIndex(
     (s) => s.key === activeCycle?.current_growth_stage
   );
+
+  const handleCreateCycleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!activeFarm || !variety.trim() || creatingCycle) return;
+    setCreatingCycle(true);
+    try {
+      await onCreateCycle(
+        {
+          farm_id: activeFarm.id,
+          variety: variety.trim(),
+          planting_date: plantingDate,
+          current_growth_stage: initialStage,
+          status: 'active',
+          plant_condition_notes:
+            plantNotes.trim() || 'Siklus budidaya baru dimulai.',
+        },
+        autoGenerateTasks
+      );
+      setShowNewCycleForm(false);
+      setPlantNotes('');
+    } finally {
+      setCreatingCycle(false);
+    }
+  };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -60,38 +127,188 @@ export function SchedulePage({
         <div>
           <h1 className="text-xl font-semibold text-[#101318]">Jadwal & Siklus Budidaya</h1>
           <p className="text-sm text-[#64758c] mt-0.5">
-            {activeFarm?.name} · Varietas <span className="font-medium text-[#101318]">{activeCycle?.variety}</span> (Tanam: {activeCycle?.planting_date})
+            {activeFarm ? (
+              activeCycle ? (
+                <>
+                  {activeFarm.name} · Varietas{' '}
+                  <span className="font-medium text-[#101318]">{activeCycle.variety}</span>{' '}
+                  (Tanam: {activeCycle.planting_date})
+                </>
+              ) : (
+                `${activeFarm.name} · Belum memiliki siklus budidaya aktif`
+              )
+            ) : (
+              'Tambahkan lahan terlebih dahulu di Manajemen Lahan'
+            )}
           </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <select
+            value={selectedFarmId}
+            onChange={(e) => setSelectedFarmId(e.target.value)}
+            disabled={farms.length === 0}
+            className="h-9 px-3 text-xs font-medium bg-white border border-[#cfdbe7] rounded-lg text-[#101318] disabled:opacity-60"
+          >
+            {farms.length === 0 ? (
+              <option value="">Belum ada lahan</option>
+            ) : (
+              farms.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))
+            )}
+          </select>
+
+          {activeFarm && (
+            <button
+              type="button"
+              onClick={() => setShowNewCycleForm((prev) => !prev)}
+              className="h-9 px-3.5 bg-[#16a34a] text-white text-xs font-medium rounded-lg inline-flex items-center gap-1.5 hover:bg-[#15803d]"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{showNewCycleForm ? 'Tutup Form' : 'Siklus Baru'}</span>
+            </button>
+          )}
         </div>
       </div>
 
+      {/* Form Buat Siklus Budidaya Baru */}
+      {activeFarm && (!activeCycle || showNewCycleForm) && (
+        <form
+          onSubmit={handleCreateCycleSubmit}
+          className="bg-white rounded-xl border border-[#16a34a]/40 p-5 space-y-4"
+        >
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-semibold text-[#101318]">
+                Buat Siklus Budidaya Baru ({activeFarm.name})
+              </h2>
+              <p className="text-xs text-[#64758c] mt-0.5">
+                Tentukan varietas dan tanggal tanam untuk menyusun jadwal budidaya padi.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-[#101318] mb-1">
+                Varietas Padi
+              </label>
+              <input
+                type="text"
+                required
+                value={variety}
+                onChange={(e) => setVariety(e.target.value)}
+                placeholder="Contoh: Inpari 32 HDB, Ciherang"
+                className="w-full h-9 px-3 text-sm border border-[#cfdbe7] rounded-lg focus:outline-none focus:border-[#16a34a]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#101318] mb-1">
+                Tanggal Tanam
+              </label>
+              <input
+                type="date"
+                required
+                value={plantingDate}
+                onChange={(e) => setPlantingDate(e.target.value)}
+                className="w-full h-9 px-3 text-sm border border-[#cfdbe7] rounded-lg focus:outline-none focus:border-[#16a34a]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#101318] mb-1">
+                Fase Saat Ini
+              </label>
+              <select
+                value={initialStage}
+                onChange={(e) => setInitialStage(e.target.value as GrowthStage)}
+                className="w-full h-9 px-3 text-sm border border-[#cfdbe7] rounded-lg bg-white focus:outline-none focus:border-[#16a34a]"
+              >
+                {GROWTH_STAGES.map((s) => (
+                  <option key={s.key} value={s.key}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+            <input
+              type="text"
+              value={plantNotes}
+              onChange={(e) => setPlantNotes(e.target.value)}
+              placeholder="Catatan kondisi tanaman/air (opsional)..."
+              className="w-full h-9 px-3 text-sm border border-[#cfdbe7] rounded-lg focus:outline-none focus:border-[#16a34a]"
+            />
+
+            <label className="inline-flex items-center gap-2 text-xs text-[#101318] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoGenerateTasks}
+                onChange={(e) => setAutoGenerateTasks(e.target.checked)}
+                className="rounded border-[#cfdbe7] text-[#16a34a] focus:ring-[#16a34a]"
+              />
+              <span>Buat 6 jadwal kegiatan awal otomatis (referensi Kementan RI)</span>
+            </label>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={creatingCycle}
+              className="h-9 px-4 bg-[#16a34a] text-white text-xs font-medium rounded-lg hover:bg-[#15803d] inline-flex items-center gap-1.5 disabled:opacity-60"
+            >
+              <Sprout className="w-3.5 h-3.5" />
+              <span>{creatingCycle ? 'Menyimpan...' : 'Mulai Siklus Budidaya'}</span>
+            </button>
+          </div>
+        </form>
+      )}
+
       {/* 7 Fase Pertumbuhan Padi (PRD Bagian 4.3) */}
       <div className="bg-white rounded-xl border border-[#e0e8f0] p-5">
-        <div className="flex items-center gap-2 mb-4">
-          <Sprout className="w-4 h-4 text-[#16a34a]" />
-          <h2 className="text-sm font-semibold text-[#101318]">Fase Pertumbuhan Padi</h2>
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-2">
+            <Sprout className="w-4 h-4 text-[#16a34a]" />
+            <h2 className="text-sm font-semibold text-[#101318]">Fase Pertumbuhan Padi</h2>
+          </div>
+          {activeCycle && (
+            <span className="text-[11px] text-[#64758c]">
+              Klik fase untuk memperbarui status pertumbuhan
+            </span>
+          )}
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
           {GROWTH_STAGES.map((stage, idx) => {
             const isCurrent = idx === currentStageIndex;
-            const isDone = idx < currentStageIndex;
+            const isDone = currentStageIndex >= 0 && idx < currentStageIndex;
             return (
-              <div
+              <button
                 key={stage.key}
-                className={`p-3 rounded-lg border text-xs transition-colors ${
+                type="button"
+                disabled={!activeCycle}
+                onClick={() =>
+                  activeCycle && void onUpdateCycleStage(activeCycle.id, stage.key)
+                }
+                className={`p-3 rounded-lg border text-left text-xs transition-colors disabled:opacity-60 ${
                   isCurrent
                     ? 'bg-[#edfdf4] border-[#16a34a] text-[#16a34a]'
                     : isDone
-                    ? 'bg-[#f8fafc] border-[#cfdbe7] text-[#101318]'
-                    : 'bg-white border-[#e0e8f0] text-[#64758c]'
+                    ? 'bg-[#f8fafc] border-[#cfdbe7] text-[#101318] hover:border-[#16a34a]/50'
+                    : 'bg-white border-[#e0e8f0] text-[#64758c] hover:border-[#16a34a]/50'
                 }`}
               >
                 <p className="font-semibold">
                   {idx + 1}. {stage.label}
                 </p>
                 <p className="text-[11px] opacity-80 mt-0.5">{stage.dayRange}</p>
-              </div>
+              </button>
             );
           })}
         </div>
@@ -161,7 +378,8 @@ export function SchedulePage({
 
           <button
             type="submit"
-            className="w-full inline-flex items-center justify-center gap-2 h-10 bg-[#16a34a] text-white text-sm font-medium rounded-lg hover:bg-[#15803d] transition-colors"
+            disabled={!activeCycle}
+            className="w-full inline-flex items-center justify-center gap-2 h-10 bg-[#16a34a] text-white text-sm font-medium rounded-lg hover:bg-[#15803d] transition-colors disabled:opacity-60"
           >
             <Plus className="w-4 h-4" />
             <span>Tambah ke Jadwal</span>
@@ -174,49 +392,57 @@ export function SchedulePage({
             <h2 className="text-sm font-semibold text-[#101318]">Daftar Jadwal Kegiatan</h2>
             <span className="inline-flex items-center gap-1.5 text-xs text-[#64758c]">
               <CalendarDays className="w-4 h-4" />
-              {tasks.length} kegiatan
+              {cycleTasks.length} kegiatan
             </span>
           </div>
 
           <div className="space-y-2.5">
-            {tasks.map((task) => {
-              const badge = STATUS_BADGE[task.status];
-              return (
-                <div
-                  key={task.id}
-                  className="p-4 rounded-xl bg-[#f8fafc] border border-[#e0e8f0] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold text-[#101318]">{task.title}</span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${badge.className}`}
-                      >
-                        {badge.label}
-                      </span>
+            {cycleTasks.length === 0 ? (
+              <div className="py-10 text-center text-xs text-[#64758c]">
+                {activeCycle
+                  ? 'Belum ada kegiatan di siklus ini. Tambahkan kegiatan dari form di sebelah kiri.'
+                  : 'Buat siklus budidaya terlebih dahulu di atas untuk mulai menyusun jadwal.'}
+              </div>
+            ) : (
+              cycleTasks.map((task) => {
+                const badge = STATUS_BADGE[task.status];
+                return (
+                  <div
+                    key={task.id}
+                    className="p-4 rounded-xl bg-[#f8fafc] border border-[#e0e8f0] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-[#101318]">{task.title}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${badge.className}`}
+                        >
+                          {badge.label}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#64758c]">{task.description}</p>
+                      <p className="text-xs text-[#586c85] inline-flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5" />
+                        {task.scheduled_date} · Estimasi: {formatRupiah(task.estimated_cost)}
+                      </p>
                     </div>
-                    <p className="text-xs text-[#64758c]">{task.description}</p>
-                    <p className="text-xs text-[#586c85] inline-flex items-center gap-1.5">
-                      <Clock className="w-3.5 h-3.5" />
-                      {task.scheduled_date} · Estimasi: {formatRupiah(task.estimated_cost)}
-                    </p>
-                  </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    {task.status !== 'completed' && (
-                      <button
-                        type="button"
-                        onClick={() => onUpdateTaskStatus(task.id, 'completed')}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#cfdbe7] text-xs font-medium text-[#101318] hover:border-[#16a34a] hover:text-[#16a34a] transition-colors"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Tandai Selesai</span>
-                      </button>
-                    )}
+                    <div className="flex items-center gap-2 shrink-0">
+                      {task.status !== 'completed' && (
+                        <button
+                          type="button"
+                          onClick={() => onUpdateTaskStatus(task.id, 'completed')}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#cfdbe7] text-xs font-medium text-[#101318] hover:border-[#16a34a] hover:text-[#16a34a] transition-colors"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Tandai Selesai</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         </div>
       </div>

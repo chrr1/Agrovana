@@ -16,10 +16,19 @@ export function FarmsPage({ farms, onAddFarm, onDeleteFarm }: FarmsPageProps) {
   const [longitude, setLongitude] = useState('107.3376');
   const [soilNotes, setSoilNotes] = useState('');
 
+  const parseDecimal = (val: string) => Number(val.trim().replace(',', '.'));
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const parsedArea = Number(area);
-    if (!name.trim() || !locationName.trim() || Number.isNaN(parsedArea) || parsedArea <= 0) {
+    const parsedArea = parseDecimal(area);
+    const parsedLat = parseDecimal(latitude);
+    const parsedLng = parseDecimal(longitude);
+    if (
+      !name.trim() ||
+      !locationName.trim() ||
+      Number.isNaN(parsedArea) ||
+      parsedArea <= 0
+    ) {
       return;
     }
 
@@ -27,8 +36,8 @@ export function FarmsPage({ farms, onAddFarm, onDeleteFarm }: FarmsPageProps) {
       name: name.trim(),
       location_name: locationName.trim(),
       area_hectares: parsedArea,
-      latitude: Number(latitude) || -6.3227,
-      longitude: Number(longitude) || 107.3376,
+      latitude: Number.isFinite(parsedLat) ? parsedLat : -6.3227,
+      longitude: Number.isFinite(parsedLng) ? parsedLng : 107.3376,
       soil_notes: soilNotes.trim() || 'Belum ada catatan kondisi tanah.',
     });
 
@@ -87,8 +96,8 @@ export function FarmsPage({ farms, onAddFarm, onDeleteFarm }: FarmsPageProps) {
               </label>
               <input
                 type="number"
-                step="0.05"
-                min="0.05"
+                step="any"
+                min="0.01"
                 required
                 value={area}
                 onChange={(e) => setArea(e.target.value)}

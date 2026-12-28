@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Sidebar } from './components/layout/Sidebar';
 import { TopBar } from './components/layout/TopBar';
 import { DashboardPage } from './pages/DashboardPage';
@@ -19,18 +19,33 @@ import {
   INITIAL_WEATHER,
 } from './data/mockData';
 import type {
+  CropCycle,
   Farm,
   FarmTask,
+  GrowthStage,
   NavPage,
   PlanProposal,
   TaskStatus,
   ToolCallLog,
+  WeatherForecastDay,
 } from './types/agrovana';
 import { supabase } from './lib/supabase';
 import {
   approveProposalApi,
+  createCropCycleApi,
+  createFarmApi,
+  createScheduleTaskApi,
+  deleteFarmApi,
+  fetchBudgetApi,
+  fetchCropCyclesApi,
+  fetchFarmsApi,
+  fetchSchedulesApi,
+  fetchWeatherApi,
   rejectProposalApi,
   runAgentChatApi,
+  updateBudgetApi,
+  updateCropCycleStageApi,
+  updateScheduleTaskStatusApi,
 } from './lib/api';
 
 type ViewMode = 'auth' | 'preview' | 'app';
@@ -50,24 +65,160 @@ export default function App() {
     isDemo: true,
   });
 
-  const [farms, setFarms] = useState<Farm[]>(INITIAL_FARMS);
-  const [cycles] = useState(INITIAL_CYCLES);
-  const [tasks, setTasks] = useState<FarmTask[]>(INITIAL_TASKS);
-  const [totalBudget, setTotalBudget] = useState(INITIAL_BUDGET.total_budget);
-  const [weather] = useState(INITIAL_WEATHER);
-  const [toolLogs, setToolLogs] = useState<ToolCallLog[]>(INITIAL_TOOL_LOGS);
-  const [proposal, setProposal] = useState<PlanProposal>(INITIAL_PROPOSAL);
+  const [farms, setFarms] = useState<Farm[]>([]);
+  const [cycles, setCycles] = useState<CropCycle[]>([]);
+  const [tasks, setTasks] = useState<FarmTask[]>([]);
+  const [totalBudget, setTotalBudget] = useState(0);
+  const [weather, setWeather] = useState<WeatherForecastDay[]>(INITIAL_WEATHER);
+  const [toolLogs, setToolLogs] = useState<ToolCallLog[]>([]);
+  const [proposal, setProposal] = useState<PlanProposal | null>(null);
+
+  const loadDemoData = () => {
+    setFarms(INITIAL_FARMS);
+    setCycles(INITIAL_CYCLES);
+    setTasks(INITIAL_TASKS);
+    setTotalBudget(INITIAL_BUDGET.total_budget);
+    setWeather(INITIAL_WEATHER);
+    setToolLogs(INITIAL_TOOL_LOGS);
+    setProposal(INITIAL_PROPOSAL);
+  };
+
+  const clearUserData = () => {
+    setFarms([]);
+    setCycles([]);
+    setTasks([]);
+    setTotalBudget(0);
+    setWeather([]);
+    setToolLogs([]);
+    setProposal(null);
+  };
+
+  // Restore active Supabase session on mount
+  useEffect(() => {
+    if (!supabase || initialIsPreview) return;
+    supabase.auth.getSession().then(({ data }) => {
+      const sessionUser = data.session?.user;
+      if (sessionUser) {
+        const displayName =
+          (sessionUser.user_metadata?.full_name as string | undefined) ||
+          sessionUser.email?.split('@')[0] ||
+          'Petani Agrovana';
+        clearUserData();
+        setUser({
+          name: displayName,
+          email: sessionUser.email || '',
+          isDemo: false,
+        });
+        setViewMode('app');
+      }
+    });
+  }, [initialIsPreview]);
+
+  // Hydrate data from backend APIs (with direct Supabase fallback) when entering the app
+  useEffect(() => {
+    if (viewMode !== 'app') return;
+
+    let cancelled = false;
+    const loadData = async () => {
+      if (!user.isDemo) {
+        try {
+          const [remoteFarms, remoteCycles, remoteTasks] = await Promise.all([
+            fetchFarmsApi(false),
+            fetchCropCyclesApi(false),
+            fetchSchedulesApi(false),
+          ]);
+          if (cancelled) return;
+          setFarms(remoteFarms);
+          setCycles(remoteCycles);
+          setTasks(remoteTasks);
+
+          if (remoteCycles[0]?.id) {
+            const budget = await fetchBudgetApi(remoteCycles[0].id, false);
+            if (!cancelled && budget !== null) {
+              setTotalBudget(budget);
+            }
+          }
+          if (remoteFarms[0]) {
+            const liveWeather = await fetchWeatherApi(remoteFarms[0], false);
+            if (!cancelled && liveWeather.length > 0) {
+              setWeather(liveWeather);
+            }
+          }
+        } catch {
+          // Fallback to direct Supabase queries when running plain Vite dev without /api server
+          if (!supabase) return;
+          const [{ data: fData }, { data: cData }, { data: tData }] = await Promise.all([
+            supabase.from('farms').select('*').order('created_at', { ascending: true }),
+            supabase.from('crop_cycles').select('*').order('created_at', { ascending: false }),
+            supabase.from('farm_tasks').select('*').order('scheduled_date', { ascending: true }),
+          ]);
+          if (cancelled) return;
+          const loadedFarms = (fData || []) as Farm[];
+          const loadedCycles = (cData || []) as CropCycle[];
+          const loadedTasks = (tData || []) as FarmTask[];
+          setFarms(loadedFarms);
+          setCycles(loadedCycles);
+          setTasks(loadedTasks);
+
+          if (loadedCycles[0]?.id) {
+            const { data: bData } = await supabase
+              .from('farm_budgets')
+              .select('total_budget')
+              .eq('crop_cycle_id', loadedCycles[0].id)
+              .maybeSingle();
+            if (!cancelled && bData?.total_budget !== undefined) {
+              setTotalBudget(Number(bData.total_budget));
+            }
+          }
+
+          if (loadedFarms[0]) {
+            try {
+              const liveWeather = await fetchWeatherApi(loadedFarms[0], false);
+              if (!cancelled && liveWeather.length > 0) {
+                setWeather(liveWeather);
+              }
+            } catch {
+              // Keep empty weather if offline
+            }
+          }
+        }
+      } else {
+        loadDemoData();
+        if (INITIAL_FARMS[0]) {
+          try {
+            const liveWeather = await fetchWeatherApi(INITIAL_FARMS[0], true);
+            if (!cancelled && liveWeather.length > 0) {
+              setWeather(liveWeather);
+            }
+          } catch {
+            // Keep INITIAL_WEATHER fallback
+          }
+        }
+      }
+    };
+
+    void loadData();
+    return () => {
+      cancelled = true;
+    };
+  }, [viewMode, user.isDemo]);
 
   const handleLoginSuccess = (loggedInUser: {
     name: string;
     email: string;
     isDemo: boolean;
   }) => {
+    if (loggedInUser.isDemo) {
+      loadDemoData();
+    } else {
+      clearUserData();
+    }
     setUser(loggedInUser);
     setViewMode('app');
   };
 
   const handleEnterDemo = () => {
+    loadDemoData();
     setUser({
       name: 'Budi Santoso (Demo)',
       email: import.meta.env.VITE_DEMO_EMAIL || 'demo@agrovana.id',
@@ -83,30 +234,285 @@ export default function App() {
     setViewMode('auth');
   };
 
-  const handleAddFarm = (newFarm: Omit<Farm, 'id'>) => {
-    setFarms((prev) => [...prev, { ...newFarm, id: `farm-${Date.now()}` }]);
+  const handleSelectFarmWeather = async (farmId: string) => {
+    const targetFarm = farms.find((f) => f.id === farmId);
+    if (!targetFarm) return;
+    try {
+      const liveWeather = await fetchWeatherApi(targetFarm, user.isDemo);
+      if (liveWeather.length > 0) {
+        setWeather(liveWeather);
+      }
+    } catch {
+      // Ignore network errors
+    }
   };
 
-  const handleDeleteFarm = (id: string) => {
+  const handleAddFarm = async (newFarm: Omit<Farm, 'id'>) => {
+    let addedFarm: Farm = { ...newFarm, id: `farm-${Date.now()}` };
+    if (!user.isDemo) {
+      let savedViaApi = false;
+      try {
+        addedFarm = await createFarmApi(newFarm, false);
+        savedViaApi = true;
+      } catch {
+        // Fallback to direct Supabase insert when running plain Vite dev
+        if (supabase) {
+          const { data: sessionData } = await supabase.auth.getUser();
+          if (sessionData.user) {
+            const { data: inserted } = await supabase
+              .from('farms')
+              .insert({ user_id: sessionData.user.id, ...newFarm })
+              .select('*')
+              .single();
+            if (inserted) {
+              addedFarm = inserted as Farm;
+              savedViaApi = true;
+            }
+          }
+        }
+      }
+      void savedViaApi;
+    }
+
+    setFarms((prev) => [...prev, addedFarm]);
+
+    // Fetch live weather for newly added farm
+    try {
+      const liveWeather = await fetchWeatherApi(addedFarm, user.isDemo);
+      if (liveWeather.length > 0) {
+        setWeather(liveWeather);
+      }
+    } catch {
+      // Ignore weather fetch error
+    }
+  };
+
+  const handleDeleteFarm = async (id: string) => {
     setFarms((prev) => prev.filter((f) => f.id !== id));
+    if (!user.isDemo) {
+      try {
+        await deleteFarmApi(id, false);
+      } catch {
+        // Ignore if API unreachable
+      }
+    }
   };
 
-  const handleAddTask = (newTask: Omit<FarmTask, 'id'>) => {
+  const addDaysIso = (dateStr: string, days: number): string => {
+    const d = new Date(`${dateStr}T00:00:00Z`);
+    if (Number.isNaN(d.getTime())) return dateStr;
+    d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0, 10);
+  };
+
+  const handleCreateCropCycle = async (
+    newCycle: Omit<CropCycle, 'id'>,
+    generateInitialTasks: boolean
+  ) => {
+    let createdCycle: CropCycle = { ...newCycle, id: `cycle-${Date.now()}` };
+
+    if (!user.isDemo) {
+      try {
+        createdCycle = await createCropCycleApi(newCycle, false);
+      } catch {
+        if (supabase) {
+          const { data: inserted } = await supabase
+            .from('crop_cycles')
+            .insert(newCycle)
+            .select('*')
+            .single();
+          if (inserted) {
+            createdCycle = inserted as CropCycle;
+          }
+        }
+      }
+    }
+
+    setCycles((prev) => [createdCycle, ...prev]);
+
+    if (generateInitialTasks) {
+      const templates: Array<Omit<FarmTask, 'id' | 'crop_cycle_id'>> = [
+        {
+          title: 'Olah Tanah & Perbaikan Pematang',
+          description: 'Pembajakan traktor dan perataan lahan sebelum tanam.',
+          task_type: 'persiapan_lahan',
+          scheduled_date: addDaysIso(createdCycle.planting_date, -5),
+          estimated_cost: 900000,
+          actual_cost: null,
+          status: 'pending',
+        },
+        {
+          title: `Penanaman Bibit ${createdCycle.variety}`,
+          description: 'Tanam sistem jajar legowo 2:1 sesuai anjuran Kementan RI.',
+          task_type: 'penanaman',
+          scheduled_date: createdCycle.planting_date,
+          estimated_cost: 1050000,
+          actual_cost: null,
+          status: 'pending',
+        },
+        {
+          title: 'Pemupukan Susulan I (Urea + NPK)',
+          description: 'Aplikasi pupuk susulan fase vegetatif awal (14–21 HST).',
+          task_type: 'pemupukan',
+          scheduled_date: addDaysIso(createdCycle.planting_date, 18),
+          estimated_cost: 850000,
+          actual_cost: null,
+          status: 'pending',
+        },
+        {
+          title: 'Penyiangan Gulma & Pengaturan Air',
+          description: 'Pengendalian gulma mekanis dan pemeriksaan saluran drainase.',
+          task_type: 'pemeliharaan',
+          scheduled_date: addDaysIso(createdCycle.planting_date, 21),
+          estimated_cost: 450000,
+          actual_cost: null,
+          status: 'pending',
+        },
+        {
+          title: 'Pemupukan Susulan II & Pengamatan OPT',
+          description: 'Pemupukan fase primordia dan pengecekan wereng/blas.',
+          task_type: 'pemupukan',
+          scheduled_date: addDaysIso(createdCycle.planting_date, 35),
+          estimated_cost: 750000,
+          actual_cost: null,
+          status: 'pending',
+        },
+        {
+          title: 'Panen Padi',
+          description: 'Perkiraan panen saat 90–95% bulir menguning.',
+          task_type: 'panen',
+          scheduled_date: addDaysIso(createdCycle.planting_date, 110),
+          estimated_cost: 1200000,
+          actual_cost: null,
+          status: 'pending',
+        },
+      ];
+
+      const payloads = templates.map((t) => ({
+        ...t,
+        crop_cycle_id: createdCycle.id,
+      }));
+
+      let createdTasks: FarmTask[] = payloads.map((p, idx) => ({
+        ...p,
+        id: `task-${Date.now()}-${idx}`,
+      }));
+
+      if (!user.isDemo) {
+        try {
+          createdTasks = await Promise.all(
+            payloads.map((p) => createScheduleTaskApi(p, false))
+          );
+        } catch {
+          if (supabase) {
+            const { data: insertedTasks } = await supabase
+              .from('farm_tasks')
+              .insert(payloads)
+              .select('*');
+            if (insertedTasks) {
+              createdTasks = insertedTasks as FarmTask[];
+            }
+          }
+        }
+      }
+
+      setTasks((prev) => [...prev, ...createdTasks]);
+    }
+  };
+
+  const handleUpdateCycleStage = async (cycleId: string, stage: GrowthStage) => {
+    setCycles((prev) =>
+      prev.map((c) =>
+        c.id === cycleId ? { ...c, current_growth_stage: stage } : c
+      )
+    );
+
+    if (!user.isDemo) {
+      try {
+        await updateCropCycleStageApi(cycleId, stage, false);
+      } catch {
+        if (supabase) {
+          await supabase
+            .from('crop_cycles')
+            .update({ current_growth_stage: stage })
+            .eq('id', cycleId);
+        }
+      }
+    }
+  };
+
+  const handleAddTask = async (newTask: Omit<FarmTask, 'id'>) => {
+    if (!user.isDemo) {
+      try {
+        const created = await createScheduleTaskApi(newTask, false);
+        setTasks((prev) => [...prev, created]);
+        return;
+      } catch {
+        if (supabase) {
+          const { data: inserted } = await supabase
+            .from('farm_tasks')
+            .insert(newTask)
+            .select('*')
+            .single();
+          if (inserted) {
+            setTasks((prev) => [...prev, inserted as FarmTask]);
+            return;
+          }
+        }
+      }
+    }
     setTasks((prev) => [...prev, { ...newTask, id: `task-${Date.now()}` }]);
   };
 
-  const handleUpdateTaskStatus = (taskId: string, status: TaskStatus) => {
+  const handleUpdateTaskStatus = async (taskId: string, status: TaskStatus) => {
+    let nextActualCost: number | null = null;
     setTasks((prev) =>
-      prev.map((t) =>
-        t.id === taskId
-          ? {
-              ...t,
-              status,
-              actual_cost: status === 'completed' && t.actual_cost === null ? t.estimated_cost : t.actual_cost,
-            }
-          : t
-      )
+      prev.map((t) => {
+        if (t.id !== taskId) return t;
+        nextActualCost =
+          status === 'completed' && t.actual_cost === null
+            ? t.estimated_cost
+            : t.actual_cost;
+        return {
+          ...t,
+          status,
+          actual_cost: nextActualCost,
+        };
+      })
     );
+
+    if (!user.isDemo) {
+      try {
+        await updateScheduleTaskStatusApi(taskId, status, nextActualCost, false);
+      } catch {
+        if (supabase) {
+          await supabase
+            .from('farm_tasks')
+            .update({ status, actual_cost: nextActualCost })
+            .eq('id', taskId);
+        }
+      }
+    }
+  };
+
+  const handleUpdateBudget = async (nextBudget: number) => {
+    setTotalBudget(nextBudget);
+    if (!user.isDemo && cycles[0]?.id) {
+      try {
+        await updateBudgetApi(cycles[0].id, nextBudget, false);
+      } catch {
+        if (supabase) {
+          await supabase.from('farm_budgets').upsert(
+            {
+              crop_cycle_id: cycles[0].id,
+              total_budget: nextBudget,
+              currency: 'IDR',
+            },
+            { onConflict: 'crop_cycle_id' }
+          );
+        }
+      }
+    }
   };
 
   const handleRunAgentPrompt = async (promptText: string): Promise<string> => {
@@ -145,6 +551,7 @@ export default function App() {
   };
 
   const handleApproveProposal = async (notes: string) => {
+    if (!proposal) return;
     try {
       await approveProposalApi({
         proposalId: proposal.id,
@@ -179,10 +586,11 @@ export default function App() {
       },
     ]);
 
-    setProposal((prev) => ({ ...prev, status: 'approved' }));
+    setProposal((prev) => (prev ? { ...prev, status: 'approved' } : prev));
   };
 
   const handleRejectProposal = async (notes: string) => {
+    if (!proposal) return;
     try {
       await rejectProposalApi({
         proposalId: proposal.id,
@@ -192,7 +600,7 @@ export default function App() {
     } catch {
       // Fallback to local state update when running Vite without Vercel API server
     }
-    setProposal((prev) => ({ ...prev, status: 'rejected' }));
+    setProposal((prev) => (prev ? { ...prev, status: 'rejected' } : prev));
   };
 
   if (viewMode === 'preview') {
@@ -226,7 +634,7 @@ export default function App() {
     ? tasks.filter((t) => t.title.toLowerCase().includes(normalizedQuery))
     : tasks;
 
-  const pendingProposalCount = proposal.status === 'pending' ? 1 : 0;
+  const pendingProposalCount = proposal?.status === 'pending' ? 1 : 0;
 
   return (
     <div className="min-h-screen bg-[#f5f6f7] flex">
@@ -262,6 +670,7 @@ export default function App() {
               weather={weather}
               proposal={proposal}
               onNavigate={setActivePage}
+              onSelectFarm={handleSelectFarmWeather}
             />
           )}
           {activePage === 'farms' && (
@@ -276,16 +685,24 @@ export default function App() {
               farms={farms}
               cycles={cycles}
               tasks={filteredTasks}
+              onCreateCycle={handleCreateCropCycle}
+              onUpdateCycleStage={handleUpdateCycleStage}
               onAddTask={handleAddTask}
               onUpdateTaskStatus={handleUpdateTaskStatus}
             />
           )}
-          {activePage === 'weather' && <WeatherPage farms={farms} weather={weather} />}
+          {activePage === 'weather' && (
+            <WeatherPage
+              farms={farms}
+              weather={weather}
+              onSelectFarm={handleSelectFarmWeather}
+            />
+          )}
           {activePage === 'budget' && (
             <BudgetPage
               totalBudget={totalBudget}
               tasks={filteredTasks}
-              onUpdateBudget={setTotalBudget}
+              onUpdateBudget={handleUpdateBudget}
             />
           )}
           {activePage === 'assistant' && (

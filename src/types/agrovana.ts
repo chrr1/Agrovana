@@ -58,6 +58,7 @@ export interface WeatherForecastDay {
   date: string;
   dayName: string;
   condition: string;
+  currentTemp?: number;
   tempMax: number;
   tempMin: number;
   feelsLike: number;

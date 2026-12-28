@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   MapPin,
   Calendar,
@@ -39,8 +39,9 @@ interface DashboardPageProps {
   tasks: FarmTask[];
   totalBudget: number;
   weather: WeatherForecastDay[];
-  proposal: PlanProposal;
+  proposal: PlanProposal | null;
   onNavigate: (page: NavPage) => void;
+  onSelectFarm?: (farmId: string) => Promise<void> | void;
 }
 
 // Exact 23 tapered radial rays from Figma's Production Overview gauge (viewBox 0 0 170 114)
@@ -78,18 +79,43 @@ export function DashboardPage({
   weather,
   proposal,
   onNavigate,
+  onSelectFarm,
 }: DashboardPageProps) {
   const [unit, setUnit] = useState<'C' | 'F'>('C');
+  const [selectedFarmId, setSelectedFarmId] = useState(farms[0]?.id ?? '');
 
-  const primaryFarm = farms[0];
-  const activeCycle = cycles.find((c) => c.status === 'active') ?? cycles[0];
+  useEffect(() => {
+    if (farms.length === 0) {
+      setSelectedFarmId('');
+      return;
+    }
+    if (!farms.some((f) => f.id === selectedFarmId)) {
+      setSelectedFarmId(farms[0].id);
+    }
+  }, [farms, selectedFarmId]);
+
+  const handleFarmSelect = (farmId: string) => {
+    setSelectedFarmId(farmId);
+    if (onSelectFarm && farmId) {
+      void onSelectFarm(farmId);
+    }
+  };
+
+  const primaryFarm = farms.find((f) => f.id === selectedFarmId) ?? farms[0];
+  const farmCycles = primaryFarm
+    ? cycles.filter((c) => c.farm_id === primaryFarm.id)
+    : [];
+  const activeCycle = farmCycles.find((c) => c.status === 'active') ?? farmCycles[0];
+  const farmTasks = activeCycle
+    ? tasks.filter((t) => t.crop_cycle_id === activeCycle.id)
+    : [];
   const todayWeather = weather[0];
 
-  const totalArea = farms.reduce((sum, f) => sum + f.area_hectares, 0);
-  const totalEstimated = tasks
+  const selectedArea = primaryFarm ? Number(primaryFarm.area_hectares || 0) : 0;
+  const totalEstimated = farmTasks
     .filter((t) => t.status !== 'cancelled')
     .reduce((sum, t) => sum + t.estimated_cost, 0);
-  const totalActual = tasks.reduce((sum, t) => sum + (t.actual_cost ?? 0), 0);
+  const totalActual = farmTasks.reduce((sum, t) => sum + (t.actual_cost ?? 0), 0);
   const remainingBudget = Math.max(0, totalBudget - totalEstimated);
 
   const actualPct = totalBudget > 0 ? Math.round((totalActual / totalBudget) * 100) : 0;
@@ -98,10 +124,11 @@ export function DashboardPage({
   const remainPct = Math.max(0, 100 - actualPct - plannedPct);
 
   const convertTemp = (c: number) => (unit === 'C' ? c : Math.round((c * 9) / 5 + 32));
-  const currentStageLabel =
-    GROWTH_STAGES.find((s) => s.key === activeCycle?.current_growth_stage)?.label ?? 'Vegetatif';
+  const currentStageLabel = activeCycle
+    ? GROWTH_STAGES.find((s) => s.key === activeCycle.current_growth_stage)?.label ?? 'Vegetatif'
+    : 'Belum Ada Siklus';
 
-  const chartData = tasks.map((t) => ({
+  const chartData = farmTasks.map((t) => ({
     name: t.title.split(' ').slice(0, 2).join(' '),
     estimasi: Math.round(t.estimated_cost / 1000),
   }));
@@ -129,7 +156,24 @@ export function DashboardPage({
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <select
+            value={selectedFarmId}
+            onChange={(e) => handleFarmSelect(e.target.value)}
+            disabled={farms.length === 0}
+            className="h-9 px-3 bg-white border border-[#e0e8f0] rounded-md text-xs font-medium text-[#101318] disabled:opacity-60"
+          >
+            {farms.length === 0 ? (
+              <option value="">Belum Ada Lahan</option>
+            ) : (
+              farms.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))
+            )}
+          </select>
+
           <button
             type="button"
             onClick={() => onNavigate('schedule')}
@@ -158,7 +202,7 @@ export function DashboardPage({
           <div className="flex items-center justify-between">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#16a34a] text-white text-xs font-medium">
               <MapPin className="w-3.5 h-3.5" />
-              {primaryFarm?.location_name.split(',')[0] ?? 'Karawang'}
+              {primaryFarm?.location_name.split(',')[0] ?? 'Belum Ada Lahan'}
             </span>
 
             <div className="inline-flex items-center bg-[#e2e8f0] rounded-full p-0.5">
@@ -186,16 +230,19 @@ export function DashboardPage({
           <div className="flex items-end justify-between mt-3">
             <div>
               <div className="flex items-center gap-2">
-                <p className="text-lg font-medium text-[#101318]">{todayWeather?.dayName}</p>
+                <p className="text-lg font-medium text-[#101318]">{todayWeather?.dayName ?? 'Hari Ini'}</p>
                 <Cloud className="w-5 h-5 text-[#cbd5e1]" />
               </div>
-              <p className="text-xs text-[#64758c] mt-0.5">{todayWeather?.date}</p>
+              <p className="text-xs text-[#64758c] mt-0.5">{todayWeather?.date ?? '-'}</p>
               <p className="text-[28px] font-semibold text-[#101318] leading-none mt-4">
-                {convertTemp(todayWeather?.tempMax ?? 28)}° {unit}
+                {todayWeather
+                  ? `${convertTemp(todayWeather.currentTemp ?? todayWeather.tempMax)}° ${unit}`
+                  : `--° ${unit}`}
               </p>
               <p className="text-xs font-medium text-[#101318] mt-2">
-                Maks:{convertTemp(todayWeather?.tempMax ?? 28)} Min:{' '}
-                {convertTemp(todayWeather?.tempMin ?? 23)}
+                {todayWeather
+                  ? `Maks:${convertTemp(todayWeather.tempMax)} Min: ${convertTemp(todayWeather.tempMin)}`
+                  : 'Tambahkan lahan untuk cuaca'}
               </p>
             </div>
 
@@ -268,11 +315,11 @@ export function DashboardPage({
           <div className="bg-white rounded-xl border border-[#e0e8f0] p-4 flex items-start justify-between flex-1">
             <div>
               <div className="flex items-center gap-1.5">
-                <p className="text-xs font-medium text-[#101318]">Total Luas Lahan</p>
+                <p className="text-xs font-medium text-[#101318]">Luas Lahan Terpilih</p>
                 <Info className="w-3.5 h-3.5 text-[#8395ac]" />
               </div>
               <p className="text-xl font-semibold text-[#101318] mt-1.5">
-                {totalArea.toFixed(2)} hektare
+                {selectedArea.toFixed(2)} hektare
               </p>
               <p className="text-[11px] mt-1">
                 <span className="font-medium text-[#16a34a]">{farms.length} Lahan</span>{' '}
@@ -438,7 +485,7 @@ export function DashboardPage({
                 onClick={() => onNavigate('farms')}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-[#101318]"
               >
-                <span>{primaryFarm?.name ?? 'Sawah Blok A'}</span>
+                <span>{primaryFarm?.name ?? 'Belum Ada Lahan'}</span>
                 <ChevronDown className="w-3.5 h-3.5 text-[#64758c]" />
               </button>
 
@@ -462,13 +509,13 @@ export function DashboardPage({
               <div className="p-2 rounded-md border border-[#d6e2ef] bg-white">
                 <p className="text-[10px] text-[#64758c]">Tanggal Tanam</p>
                 <p className="text-[11px] font-semibold text-[#101318] mt-0.5">
-                  {activeCycle?.planting_date ?? '2026-12-10'}
+                  {activeCycle?.planting_date ?? '-'}
                 </p>
               </div>
               <div className="p-2 rounded-md border border-[#d6e2ef] bg-white">
                 <p className="text-[10px] text-[#64758c]">Varietas</p>
                 <p className="text-[11px] font-semibold text-[#101318] mt-0.5 truncate">
-                  {activeCycle?.variety ?? 'Inpari 32'}
+                  {activeCycle?.variety ?? '-'}
                 </p>
               </div>
             </div>
@@ -512,22 +559,30 @@ export function DashboardPage({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e0e8f0]">
-                {tasks.slice(0, 3).map((task) => (
-                  <tr key={task.id} className="hover:bg-[#f8fafc]">
-                    <td className="py-3 px-3 font-medium text-[#101318]">{task.title}</td>
-                    <td className="py-3 px-3 text-[#101318]">
-                      {formatRupiah(task.estimated_cost)}
-                    </td>
-                    <td className="py-3 px-3 text-[#64758c]">{task.scheduled_date}</td>
-                    <td className="py-3 px-3 text-[#101318]">
-                      {task.status === 'completed'
-                        ? 'Selesai'
-                        : task.status === 'rescheduled'
-                        ? 'Dijadwal Ulang'
-                        : 'Pending'}
+                {farmTasks.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="py-6 text-center text-xs text-[#64758c]">
+                      Belum ada kegiatan terjadwal untuk lahan ini.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  farmTasks.slice(0, 3).map((task) => (
+                    <tr key={task.id} className="hover:bg-[#f8fafc]">
+                      <td className="py-3 px-3 font-medium text-[#101318]">{task.title}</td>
+                      <td className="py-3 px-3 text-[#101318]">
+                        {formatRupiah(task.estimated_cost)}
+                      </td>
+                      <td className="py-3 px-3 text-[#64758c]">{task.scheduled_date}</td>
+                      <td className="py-3 px-3 text-[#101318]">
+                        {task.status === 'completed'
+                          ? 'Selesai'
+                          : task.status === 'rescheduled'
+                          ? 'Dijadwal Ulang'
+                          : 'Pending'}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -559,7 +614,11 @@ export function DashboardPage({
                 onClick={() => onNavigate('assistant')}
                 className="text-xs font-semibold text-[#16a34a] hover:underline"
               >
-                {proposal.status === 'pending' ? '1 Menunggu' : 'Disetujui'}
+                {proposal?.status === 'pending'
+                  ? '1 Menunggu'
+                  : proposal
+                  ? 'Selesai'
+                  : 'Belum Ada'}
               </button>
             </div>
           </div>

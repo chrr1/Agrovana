@@ -21,7 +21,7 @@ interface ChatMessage {
 
 interface AssistantPageProps {
   toolLogs: ToolCallLog[];
-  proposal: PlanProposal;
+  proposal: PlanProposal | null;
   onRunAgentPrompt: (prompt: string) => Promise<string>;
   onApproveProposal: (notes: string) => Promise<void> | void;
   onRejectProposal: (notes: string) => Promise<void> | void;
@@ -195,7 +195,20 @@ export function AssistantPage({
 
         {/* Right: Proposal Comparison & Human-in-the-Loop Approval Gate */}
         <div className="xl:col-span-6 bg-white rounded-xl border border-[#e0e8f0] p-5 space-y-5 h-fit">
-          <div className="flex items-center justify-between border-b border-[#e0e8f0] pb-4">
+          {!proposal ? (
+            <div className="py-12 text-center space-y-2">
+              <Bot className="w-8 h-8 text-[#16a34a] mx-auto" />
+              <h2 className="text-base font-semibold text-[#101318]">
+                Belum Ada Usulan Perubahan Jadwal
+              </h2>
+              <p className="text-xs text-[#64758c] max-w-sm mx-auto">
+                Tambahkan lahan dan jadwal kegiatan terlebih dahulu, lalu kirim instruksi di panel
+                chat untuk meminta AI Agent mengevaluasi jadwal dan cuaca.
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between border-b border-[#e0e8f0] pb-4">
             <div>
               <h2 className="text-base font-semibold text-[#101318]">
                 Proposal Comparison (Human-in-the-Loop)
@@ -312,6 +325,8 @@ export function AssistantPage({
                 baru di chat untuk membuat evaluasi lanjutan.
               </span>
             </div>
+          )}
+            </>
           )}
         </div>
       </div>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   MapPin,
   CloudRain,
@@ -14,15 +14,45 @@ import type { Farm, WeatherForecastDay } from '../types/agrovana';
 interface WeatherPageProps {
   farms: Farm[];
   weather: WeatherForecastDay[];
+  onSelectFarm?: (farmId: string) => Promise<void> | void;
 }
 
-export function WeatherPage({ farms, weather }: WeatherPageProps) {
+export function WeatherPage({ farms, weather, onSelectFarm }: WeatherPageProps) {
   const [unit, setUnit] = useState<'C' | 'F'>('C');
   const [selectedFarmId, setSelectedFarmId] = useState(farms[0]?.id ?? '');
+  const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    if (!selectedFarmId && farms[0]?.id) {
+      setSelectedFarmId(farms[0].id);
+    }
+  }, [farms, selectedFarmId]);
 
   const selectedFarm = farms.find((f) => f.id === selectedFarmId) ?? farms[0];
   const today = weather[0];
   const upcoming = weather.slice(1);
+
+  const handleFarmChange = async (farmId: string) => {
+    setSelectedFarmId(farmId);
+    if (onSelectFarm) {
+      setRefreshing(true);
+      try {
+        await onSelectFarm(farmId);
+      } finally {
+        setRefreshing(false);
+      }
+    }
+  };
+
+  const handleRefresh = async () => {
+    if (!selectedFarm || !onSelectFarm || refreshing) return;
+    setRefreshing(true);
+    try {
+      await onSelectFarm(selectedFarm.id);
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const convert = (c: number) => (unit === 'C' ? c : Math.round((c * 9) / 5 + 32));
 
@@ -39,21 +69,45 @@ export function WeatherPage({ farms, weather }: WeatherPageProps) {
         <div className="flex items-center gap-2">
           <select
             value={selectedFarmId}
-            onChange={(e) => setSelectedFarmId(e.target.value)}
-            className="h-9 px-3 text-xs font-medium bg-white border border-[#cfdbe7] rounded-lg text-[#101318]"
+            onChange={(e) => void handleFarmChange(e.target.value)}
+            disabled={farms.length === 0}
+            className="h-9 px-3 text-xs font-medium bg-white border border-[#cfdbe7] rounded-lg text-[#101318] disabled:opacity-60"
           >
-            {farms.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name}
-              </option>
-            ))}
+            {farms.length === 0 ? (
+              <option value="">Belum ada lahan</option>
+            ) : (
+              farms.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))
+            )}
           </select>
-          <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-[#cfdbe7] text-xs text-[#64758c]">
-            <RefreshCw className="w-3.5 h-3.5 text-[#16a34a]" />
-            Snapshot: {today?.fetchedAt}
-          </span>
+          <button
+            type="button"
+            onClick={() => void handleRefresh()}
+            disabled={!selectedFarm || refreshing}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-[#cfdbe7] text-xs text-[#64758c] hover:bg-[#f8fafc] disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-[#16a34a] ${refreshing ? 'animate-spin' : ''}`} />
+            <span>{refreshing ? 'Memuat...' : `Snapshot: ${today?.fetchedAt ?? '-'}`}</span>
+          </button>
         </div>
       </div>
+
+      {!selectedFarm || !today ? (
+        <div className="bg-white rounded-xl border border-[#e0e8f0] p-10 text-center space-y-2">
+          <MapPin className="w-8 h-8 text-[#16a34a] mx-auto" />
+          <h2 className="text-base font-semibold text-[#101318]">
+            Belum Ada Data Cuaca Lahan
+          </h2>
+          <p className="text-xs text-[#64758c] max-w-md mx-auto">
+            Tambahkan lahan pertanian Anda di menu <strong>Manajemen Lahan</strong> agar sistem
+            dapat mengambil prakiraan cuaca real-time sesuai koordinat lokasi lahan Anda.
+          </p>
+        </div>
+      ) : (
+      <>
 
       {/* Main 2-Column Layout inspired by Figma Weather Desktop */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -104,9 +158,9 @@ export function WeatherPage({ farms, weather }: WeatherPageProps) {
 
               <div className="text-right">
                 <p className="text-2xl font-semibold text-[#101318]">
-                  {convert(today?.tempMax ?? 28)}°{unit}
+                  {convert(today.currentTemp ?? today.tempMax)}°{unit}
                   <span className="text-sm font-normal text-[#586c85]">
-                    /{convert(today?.tempMin ?? 23)}°{unit}
+                    /{convert(today.tempMin)}°{unit}
                   </span>
                 </p>
                 <p className="text-sm font-semibold text-[#101318] mt-1">{today?.condition}</p>
@@ -232,6 +286,8 @@ export function WeatherPage({ farms, weather }: WeatherPageProps) {
           </div>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }

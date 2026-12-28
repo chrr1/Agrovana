@@ -1,10 +1,13 @@
 import { supabase } from './supabase';
+import { fetchLiveWeatherByCoords } from './weatherClient';
 import type {
   CropCycle,
   Farm,
   FarmTask,
   PlanProposal,
+  TaskStatus,
   ToolCallLog,
+  WeatherForecastDay,
 } from '../types/agrovana';
 
 export interface AgentChatResponse {
@@ -33,6 +36,167 @@ async function buildAuthHeaders(isDemo: boolean): Promise<Record<string, string>
 
   headers['x-agrovana-demo'] = 'true';
   return headers;
+}
+
+export async function fetchFarmsApi(isDemo: boolean): Promise<Farm[]> {
+  const headers = await buildAuthHeaders(isDemo);
+  const res = await fetch('/api/farms', { headers });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = (await res.json()) as { farms?: Farm[] };
+  return data.farms || [];
+}
+
+export async function createFarmApi(
+  farm: Omit<Farm, 'id'>,
+  isDemo: boolean
+): Promise<Farm> {
+  const headers = await buildAuthHeaders(isDemo);
+  const res = await fetch('/api/farms', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(farm),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = (await res.json()) as { farm: Farm };
+  return data.farm;
+}
+
+export async function deleteFarmApi(id: string, isDemo: boolean): Promise<void> {
+  const headers = await buildAuthHeaders(isDemo);
+  const res = await fetch(`/api/farms/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers,
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+}
+
+export async function fetchCropCyclesApi(isDemo: boolean): Promise<CropCycle[]> {
+  const headers = await buildAuthHeaders(isDemo);
+  const res = await fetch('/api/crop-cycles', { headers });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = (await res.json()) as { cropCycles?: CropCycle[] };
+  return data.cropCycles || [];
+}
+
+export async function createCropCycleApi(
+  cycle: Omit<CropCycle, 'id'>,
+  isDemo: boolean
+): Promise<CropCycle> {
+  const headers = await buildAuthHeaders(isDemo);
+  const res = await fetch('/api/crop-cycles', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(cycle),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = (await res.json()) as { cropCycle: CropCycle };
+  return data.cropCycle;
+}
+
+export async function updateCropCycleStageApi(
+  cycleId: string,
+  current_growth_stage: CropCycle['current_growth_stage'],
+  isDemo: boolean
+): Promise<void> {
+  const headers = await buildAuthHeaders(isDemo);
+  const res = await fetch(`/api/crop-cycles/${encodeURIComponent(cycleId)}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ current_growth_stage }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+}
+
+export async function fetchSchedulesApi(isDemo: boolean): Promise<FarmTask[]> {
+  const headers = await buildAuthHeaders(isDemo);
+  const res = await fetch('/api/schedules', { headers });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = (await res.json()) as { tasks?: FarmTask[] };
+  return data.tasks || [];
+}
+
+export async function createScheduleTaskApi(
+  task: Omit<FarmTask, 'id'>,
+  isDemo: boolean
+): Promise<FarmTask> {
+  const headers = await buildAuthHeaders(isDemo);
+  const res = await fetch('/api/schedules', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(task),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = (await res.json()) as { task: FarmTask };
+  return data.task;
+}
+
+export async function updateScheduleTaskStatusApi(
+  taskId: string,
+  status: TaskStatus,
+  actualCost: number | null,
+  isDemo: boolean
+): Promise<void> {
+  const headers = await buildAuthHeaders(isDemo);
+  const res = await fetch(`/api/schedules/${encodeURIComponent(taskId)}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ status, actual_cost: actualCost }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+}
+
+export async function fetchBudgetApi(
+  cropCycleId: string,
+  isDemo: boolean
+): Promise<number | null> {
+  const headers = await buildAuthHeaders(isDemo);
+  const res = await fetch(`/api/budgets/${encodeURIComponent(cropCycleId)}`, {
+    headers,
+  });
+  if (!res.ok) return null;
+  const data = (await res.json()) as { budget?: { total_budget?: number } };
+  return typeof data.budget?.total_budget === 'number'
+    ? data.budget.total_budget
+    : null;
+}
+
+export async function updateBudgetApi(
+  cropCycleId: string,
+  totalBudget: number,
+  isDemo: boolean
+): Promise<void> {
+  const headers = await buildAuthHeaders(isDemo);
+  const res = await fetch(`/api/budgets/${encodeURIComponent(cropCycleId)}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ total_budget: totalBudget }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+}
+
+export async function fetchWeatherApi(
+  farm: Pick<Farm, 'id' | 'latitude' | 'longitude'>,
+  isDemo: boolean
+): Promise<WeatherForecastDay[]> {
+  try {
+    const headers = await buildAuthHeaders(isDemo);
+    const res = await fetch(`/api/weather/${encodeURIComponent(farm.id)}`, {
+      headers,
+    });
+    if (res.ok) {
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const data = (await res.json()) as { forecast?: WeatherForecastDay[] };
+        if (data.forecast && data.forecast.length > 0) {
+          return data.forecast;
+        }
+      }
+    }
+  } catch {
+    // Fall through to direct coordinate-based live weather
+  }
+
+  return fetchLiveWeatherByCoords(farm.latitude, farm.longitude);
 }
 
 export async function runAgentChatApi(params: {

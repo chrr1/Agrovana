@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Sprout, LogIn, Eye, Sparkles } from 'lucide-react';
+import { Sprout, LogIn, Eye, Sparkles, MailCheck, RefreshCw } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
 interface AuthPageProps {
@@ -12,12 +12,16 @@ export function AuthPage({ onLoginSuccess, onOpenPreview }: AuthPageProps) {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [needsEmailConfirm, setNeedsEmailConfirm] = useState(false);
+  const [infoMessage, setInfoMessage] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
+    setInfoMessage('');
+    setNeedsEmailConfirm(false);
     setLoading(true);
 
     try {
@@ -26,22 +30,41 @@ export function AuthPage({ onLoginSuccess, onOpenPreview }: AuthPageProps) {
           const { data, error: signUpErr } = await supabase.auth.signUp({
             email,
             password,
-            options: { data: { full_name: fullName } },
+            options: {
+              data: { full_name: fullName },
+              emailRedirectTo: window.location.origin,
+            },
           });
           if (signUpErr) throw signUpErr;
-          if (data.user) {
+
+          if (data.session && data.user) {
             onLoginSuccess({
               name: fullName || email.split('@')[0],
               email,
               isDemo: false,
             });
+          } else if (data.user) {
+            setNeedsEmailConfirm(true);
+            setInfoMessage(
+              `Link konfirmasi telah dikirim ke ${email}. Silakan klik link tersebut di kotak masuk/spam Anda, lalu masuk kembali.`
+            );
+            setMode('login');
           }
         } else {
           const { data, error: signInErr } = await supabase.auth.signInWithPassword({
             email,
             password,
           });
-          if (signInErr) throw signInErr;
+          if (signInErr) {
+            if (signInErr.message.toLowerCase().includes('email not confirmed')) {
+              setNeedsEmailConfirm(true);
+              setError(
+                `Email ${email} belum dikonfirmasi. Silakan klik link konfirmasi di email Anda atau kirim ulang link di bawah.`
+              );
+              return;
+            }
+            throw signInErr;
+          }
           const displayName =
             (data.user?.user_metadata?.full_name as string | undefined) ||
             email.split('@')[0];
@@ -56,6 +79,26 @@ export function AuthPage({ onLoginSuccess, onOpenPreview }: AuthPageProps) {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Autentikasi gagal. Periksa kembali data Anda.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendConfirmation = async () => {
+    if (!supabase || !email || loading) return;
+    setError('');
+    setInfoMessage('');
+    setLoading(true);
+    try {
+      const { error: resendErr } = await supabase.auth.resend({
+        type: 'signup',
+        email,
+        options: { emailRedirectTo: window.location.origin },
+      });
+      if (resendErr) throw resendErr;
+      setInfoMessage(`Link konfirmasi baru telah dikirim ke ${email}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal mengirim ulang link konfirmasi.');
     } finally {
       setLoading(false);
     }
@@ -98,7 +141,11 @@ export function AuthPage({ onLoginSuccess, onOpenPreview }: AuthPageProps) {
         <div className="flex rounded-lg bg-[#f5f6f7] p-1 text-xs font-medium">
           <button
             type="button"
-            onClick={() => setMode('login')}
+            onClick={() => {
+              setMode('login');
+              setError('');
+              setInfoMessage('');
+            }}
             className={`flex-1 py-2 rounded-md transition-colors ${
               mode === 'login' ? 'bg-white text-[#101318] shadow-xs' : 'text-[#64758c]'
             }`}
@@ -107,7 +154,12 @@ export function AuthPage({ onLoginSuccess, onOpenPreview }: AuthPageProps) {
           </button>
           <button
             type="button"
-            onClick={() => setMode('register')}
+            onClick={() => {
+              setMode('register');
+              setError('');
+              setInfoMessage('');
+              setNeedsEmailConfirm(false);
+            }}
             className={`flex-1 py-2 rounded-md transition-colors ${
               mode === 'register' ? 'bg-white text-[#101318] shadow-xs' : 'text-[#64758c]'
             }`}
@@ -156,10 +208,31 @@ export function AuthPage({ onLoginSuccess, onOpenPreview }: AuthPageProps) {
             />
           </div>
 
+          {infoMessage && (
+            <div className="text-xs text-[#16a34a] bg-[#edfdf4] border border-[#bbf7d0] rounded-lg p-2.5 flex items-start gap-2">
+              <MailCheck className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{infoMessage}</span>
+            </div>
+          )}
+
           {error && (
             <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg p-2.5">
               {error}
             </p>
+          )}
+
+          {needsEmailConfirm && email && (
+            <div className="flex items-center justify-end">
+              <button
+                type="button"
+                onClick={handleResendConfirmation}
+                disabled={loading}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#16a34a] hover:underline disabled:opacity-60"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Kirim Ulang Link Konfirmasi</span>
+              </button>
+            </div>
           )}
 
           <button
