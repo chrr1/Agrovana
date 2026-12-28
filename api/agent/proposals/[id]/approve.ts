@@ -1,0 +1,174 @@
+import type { VercelRequest, VercelResponse } from '@vercel/node';
+import type { FarmTask, ProposalChangeItem } from '../../../../src/types/agrovana.js';
+import { validatePlanProposal } from '../../../_lib/agronomy.js';
+import { authenticateRequest } from '../../../_lib/auth.js';
+import { getSupabaseAdmin } from '../../../_lib/supabase.js';
+import {
+  ProposalDecisionSchema,
+  sendError,
+  sendJson,
+} from '../../../_lib/validation.js';
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (req.method !== 'POST') {
+    return sendError(res, 405, 'Method not allowed');
+  }
+
+  const auth = await authenticateRequest(req);
+  if (!auth) {
+    return sendError(res, 401, 'Unauthorized');
+  }
+
+  const proposalId = String(req.query.id || '');
+  if (!proposalId) {
+    return sendError(res, 400, 'ID proposal wajib diisi.');
+  }
+
+  const parsed = ProposalDecisionSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    return sendError(
+      res,
+      400,
+      'Payload persetujuan tidak valid.',
+      parsed.error.flatten()
+    );
+  }
+
+  const { notes, editedChanges } = parsed.data;
+  const adminClient = getSupabaseAdmin();
+
+  if (auth.isDemo || !adminClient) {
+    return sendJson(res, 200, {
+      proposalId,
+      status: 'approved',
+      decision: 'approved',
+      notes,
+      appliedAt: new Date().toISOString(),
+      isDemo: true,
+    });
+  }
+
+  // Verify ownership and pending status (idempotency guard)
+  const { data: proposal, error: fetchError } = await adminClient
+    .from('plan_proposals')
+    .select('*, crop_cycles!inner(id, planting_date, farms!inner(user_id))')
+    .eq('id', proposalId)
+    .eq('crop_cycles.farms.user_id', auth.userId)
+    .maybeSingle();
+
+  if (fetchError) {
+    return sendError(res, 500, 'Gagal memuat proposal.', fetchError.message);
+  }
+  if (!proposal) {
+    return sendError(res, 404, 'Proposal tidak ditemukan.');
+  }
+  if (proposal.status !== 'pending') {
+    return sendError(
+      res,
+      409,
+      `Proposal sudah berstatus "${proposal.status}" dan tidak dapat diproses ulang.`
+    );
+  }
+
+  const proposalData = proposal.proposal_data as {
+    changes?: ProposalChangeItem[];
+  };
+  const baseChanges = Array.isArray(proposalData?.changes)
+    ? proposalData.changes
+    : [];
+
+  const editMap = new Map(
+    (editedChanges || []).map((e) => [e.taskId, e])
+  );
+  const finalChanges: ProposalChangeItem[] = baseChanges.map((c) => {
+    const edit = editMap.get(c.taskId);
+    return edit
+      ? { ...c, newDate: edit.newDate, newCost: edit.newCost }
+      : c;
+  });
+
+  // Load current tasks & budget for final backend validation before committing
+  const [{ data: tasksData }, { data: budgetData }] = await Promise.all([
+    adminClient
+      .from('farm_tasks')
+      .select('*')
+      .eq('crop_cycle_id', proposal.crop_cycle_id),
+    adminClient
+      .from('farm_budgets')
+      .select('total_budget')
+      .eq('crop_cycle_id', proposal.crop_cycle_id)
+      .maybeSingle(),
+  ]);
+
+  const tasks = (tasksData || []) as FarmTask[];
+  const totalBudget = Number(budgetData?.total_budget ?? 0);
+  const plantingDate = String(
+    (proposal.crop_cycles as { planting_date?: string })?.planting_date ||
+      '2026-01-01'
+  );
+
+  const validation = validatePlanProposal(
+    tasks,
+    totalBudget,
+    plantingDate,
+    finalChanges
+  );
+  if (!validation.valid) {
+    return sendError(
+      res,
+      422,
+      'Perubahan gagal validasi agronomi/anggaran.',
+      validation.errors
+    );
+  }
+
+  // Apply task updates
+  for (const change of finalChanges) {
+    const { error: updateErr } = await adminClient
+      .from('farm_tasks')
+      .update({
+        scheduled_date: change.newDate,
+        estimated_cost: change.newCost,
+        status: 'rescheduled',
+      })
+      .eq('id', change.taskId)
+      .eq('crop_cycle_id', proposal.crop_cycle_id);
+
+    if (updateErr) {
+      await adminClient
+        .from('plan_proposals')
+        .update({ status: 'failed' })
+        .eq('id', proposalId);
+      return sendError(
+        res,
+        500,
+        'Gagal menyimpan perubahan jadwal ke database.',
+        updateErr.message
+      );
+    }
+  }
+
+  const decidedAt = new Date().toISOString();
+
+  await adminClient.from('approvals').insert({
+    proposal_id: proposalId,
+    user_id: auth.userId,
+    decision: 'approved',
+    notes: notes || null,
+    decided_at: decidedAt,
+  });
+
+  await adminClient
+    .from('plan_proposals')
+    .update({ status: 'applied' })
+    .eq('id', proposalId);
+
+  return sendJson(res, 200, {
+    proposalId,
+    status: 'applied',
+    decision: 'approved',
+    notes,
+    appliedChanges: finalChanges,
+    appliedAt: decidedAt,
+  });
+}

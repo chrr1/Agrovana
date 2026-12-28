@@ -1,0 +1,177 @@
+import { Type, type FunctionDeclaration } from '@google/genai';
+
+export const AGROVANA_TOOL_DECLARATIONS: FunctionDeclaration[] = [
+  {
+    name: 'get_farm_data',
+    description:
+      'Mengambil informasi lahan pertanian milik petani (nama, lokasi, koordinat, luas ha, catatan tanah).',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        farmId: {
+          type: Type.STRING,
+          description: 'ID lahan spesifik (opsional). Kosongkan untuk mengambil semua lahan milik pengguna.',
+        },
+      },
+    },
+  },
+  {
+    name: 'get_crop_cycle',
+    description:
+      'Mengambil data periode/siklus budidaya padi aktif (varietas, tanggal tanam, fase pertumbuhan, catatan tanaman).',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        farmId: {
+          type: Type.STRING,
+          description: 'ID lahan terkait.',
+        },
+        cropCycleId: {
+          type: Type.STRING,
+          description: 'ID siklus budidaya spesifik (opsional).',
+        },
+      },
+    },
+  },
+  {
+    name: 'get_farm_schedule',
+    description:
+      'Mengambil daftar jadwal kegiatan budidaya padi beserta tanggal, jenis kegiatan, estimasi biaya, dan statusnya.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        cropCycleId: {
+          type: Type.STRING,
+          description: 'ID siklus budidaya.',
+        },
+      },
+      required: ['cropCycleId'],
+    },
+  },
+  {
+    name: 'get_weather_forecast',
+    description:
+      'Mengambil prakiraan cuaca terbaru dari BMKG atau data pendukung NASA POWER (dengan cache) untuk lokasi lahan.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        farmId: {
+          type: Type.STRING,
+          description: 'ID lahan yang ingin dicek cuacanya.',
+        },
+      },
+      required: ['farmId'],
+    },
+  },
+  {
+    name: 'evaluate_schedule',
+    description:
+      'Mengevaluasi jadwal kegiatan terhadap prakiraan cuaca menggunakan aturan agronomi Kementan RI/BB Padi/FAO untuk mengidentifikasi kegiatan berisiko.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        cropCycleId: {
+          type: Type.STRING,
+          description: 'ID siklus budidaya yang dievaluasi.',
+        },
+        farmId: {
+          type: Type.STRING,
+          description: 'ID lahan untuk pencocokan cuaca.',
+        },
+      },
+      required: ['cropCycleId', 'farmId'],
+    },
+  },
+  {
+    name: 'check_budget',
+    description:
+      'Memeriksa total anggaran operasional, biaya aktual yang sudah keluar, komitmen kegiatan pending, dan sisa anggaran.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        cropCycleId: {
+          type: Type.STRING,
+          description: 'ID siklus budidaya.',
+        },
+      },
+      required: ['cropCycleId'],
+    },
+  },
+  {
+    name: 'validate_plan',
+    description:
+      'Memvalidasi kelayakan usulan perubahan jadwal (validitas tanggal, fase pertumbuhan, dan kepatuhan batas anggaran).',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        cropCycleId: {
+          type: Type.STRING,
+          description: 'ID siklus budidaya.',
+        },
+        changes: {
+          type: Type.ARRAY,
+          description: 'Daftar usulan perubahan jadwal/biaya kegiatan.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              taskId: { type: Type.STRING },
+              newDate: { type: Type.STRING, description: 'Format YYYY-MM-DD' },
+              newCost: { type: Type.NUMBER },
+              reason: { type: Type.STRING },
+            },
+            required: ['taskId', 'newDate', 'newCost', 'reason'],
+          },
+        },
+      },
+      required: ['cropCycleId', 'changes'],
+    },
+  },
+  {
+    name: 'generate_plan_proposal',
+    description:
+      'Menyusun dan menyimpan usulan perubahan jadwal berstatus pending untuk ditinjau dan disetujui petani (Human-in-the-Loop).',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        cropCycleId: {
+          type: Type.STRING,
+          description: 'ID siklus budidaya.',
+        },
+        explanation: {
+          type: Type.STRING,
+          description: 'Ringkasan penjelasan alasan perubahan jadwal untuk petani dalam Bahasa Indonesia.',
+        },
+        changes: {
+          type: Type.ARRAY,
+          description: 'Daftar perubahan kegiatan yang diusulkan.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              taskId: { type: Type.STRING },
+              newDate: { type: Type.STRING, description: 'Format YYYY-MM-DD' },
+              newCost: { type: Type.NUMBER },
+              reason: { type: Type.STRING },
+            },
+            required: ['taskId', 'newDate', 'newCost', 'reason'],
+          },
+        },
+      },
+      required: ['cropCycleId', 'explanation', 'changes'],
+    },
+  },
+  {
+    name: 'save_schedule',
+    description:
+      'Menyimpan perubahan jadwal ke database. HANYA dapat dijalankan setelah usulan berstatus approved oleh petani melalui gerbang persetujuan.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        proposalId: {
+          type: Type.STRING,
+          description: 'ID proposal yang telah disetujui petani.',
+        },
+      },
+      required: ['proposalId'],
+    },
+  },
+];

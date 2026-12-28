@@ -1,0 +1,320 @@
+import { useState, type FormEvent } from 'react';
+import {
+  Bot,
+  Send,
+  CheckCircle2,
+  XCircle,
+  Wrench,
+  ArrowRight,
+  ShieldAlert,
+  Sparkles,
+} from 'lucide-react';
+import type { PlanProposal, ToolCallLog } from '../types/agrovana';
+import { formatRupiah } from '../data/mockData';
+
+interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  timestamp: string;
+}
+
+interface AssistantPageProps {
+  toolLogs: ToolCallLog[];
+  proposal: PlanProposal;
+  onRunAgentPrompt: (prompt: string) => Promise<string>;
+  onApproveProposal: (notes: string) => Promise<void> | void;
+  onRejectProposal: (notes: string) => Promise<void> | void;
+}
+
+export function AssistantPage({
+  toolLogs,
+  proposal,
+  onRunAgentPrompt,
+  onApproveProposal,
+  onRejectProposal,
+}: AssistantPageProps) {
+  const [prompt, setPrompt] = useState('');
+  const [approvalNotes, setApprovalNotes] = useState('');
+  const [isSending, setIsSending] = useState(false);
+  const [messages, setMessages] = useState<ChatMessage[]>([
+    {
+      id: 'm-1',
+      role: 'user',
+      text: 'Periksa jadwal kegiatan sawah saya. Kondisi cuaca beberapa hari ini berubah hujan. Evaluasi kegiatan berikutnya dan sesuaikan dengan anggaran yang tersedia.',
+      timestamp: '11:44 WIB',
+    },
+    {
+      id: 'm-2',
+      role: 'assistant',
+      text: 'Saya telah memeriksa data lahan Sawah Blok A, jadwal budidaya Inpari 32 HDB, prakiraan BMKG, serta sisa anggaran Anda. Ditemukan risiko pencucian pupuk pada Pemupukan Susulan I (29 Des). Silakan tinjau usulan penyesuaian jadwal di panel sebelah kanan sebelum saya menyimpannya.',
+      timestamp: '11:45 WIB',
+    },
+  ]);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = prompt.trim();
+    if (!trimmed || isSending) return;
+    const now = new Date().toLocaleTimeString('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+    const userMsg: ChatMessage = {
+      id: `m-${Date.now()}`,
+      role: 'user',
+      text: trimmed,
+      timestamp: `${now} WIB`,
+    };
+
+    setMessages((prev) => [...prev, userMsg]);
+    setPrompt('');
+    setIsSending(true);
+
+    try {
+      const replyText = await onRunAgentPrompt(trimmed);
+      const replyTime = new Date().toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      const replyMsg: ChatMessage = {
+        id: `m-${Date.now() + 1}`,
+        role: 'assistant',
+        text: replyText,
+        timestamp: `${replyTime} WIB`,
+      };
+      setMessages((prev) => [...prev, replyMsg]);
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-semibold text-[#101318]">Agrovana AI Assistant</h1>
+        <p className="text-sm text-[#64758c] mt-0.5">
+          Agen otonom berbasis Gemini Function Calling dengan gerbang persetujuan manusia
+          (Human-in-the-Loop)
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+        {/* Left: Chat + Tool Execution Transparency */}
+        <div className="xl:col-span-6 space-y-5">
+          {/* Chat Window */}
+          <div className="bg-white rounded-xl border border-[#e0e8f0] flex flex-col h-[400px]">
+            <div className="px-4 py-3 border-b border-[#e0e8f0] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-[#edfdf4] text-[#16a34a] flex items-center justify-center">
+                  <Bot className="w-4 h-4" />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-[#101318]">Agrovana Orchestrator</p>
+                  <p className="text-[11px] text-[#64758c]">Gemini Function Calling</p>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#edfdf4] text-[#16a34a]">
+                <Sparkles className="w-3 h-3" /> Aktif
+              </span>
+            </div>
+
+            <div className="flex-1 p-4 space-y-3 overflow-y-auto bg-[#f8fafc]">
+              {messages.map((msg) => (
+                <div
+                  key={msg.id}
+                  className={`flex flex-col ${
+                    msg.role === 'user' ? 'items-end' : 'items-start'
+                  }`}
+                >
+                  <div
+                    className={`max-w-[88%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed ${
+                      msg.role === 'user'
+                        ? 'bg-[#16a34a] text-white'
+                        : 'bg-white border border-[#e0e8f0] text-[#101318]'
+                    }`}
+                  >
+                    {msg.text}
+                  </div>
+                  <span className="text-[10px] text-[#8395ac] mt-1">{msg.timestamp}</span>
+                </div>
+              ))}
+            </div>
+
+            <form
+              onSubmit={handleSubmit}
+              className="p-3 border-t border-[#e0e8f0] flex items-center gap-2 bg-white rounded-b-xl"
+            >
+              <input
+                type="text"
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                placeholder="Tulis instruksi evaluasi jadwal atau anggaran..."
+                className="flex-1 h-9 px-3 text-xs border border-[#cfdbe7] rounded-lg focus:outline-none focus:border-[#16a34a]"
+              />
+              <button
+                type="submit"
+                disabled={isSending}
+                className="h-9 px-3.5 bg-[#16a34a] text-white rounded-lg text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[#15803d] disabled:opacity-60"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{isSending ? 'Memproses...' : 'Kirim'}</span>
+              </button>
+            </form>
+          </div>
+
+          {/* Tool Calling Log */}
+          <div className="bg-white rounded-xl border border-[#e0e8f0] p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Wrench className="w-4 h-4 text-[#16a34a]" />
+                <h2 className="text-sm font-semibold text-[#101318]">
+                  Riwayat Eksekusi Tools ({toolLogs.length} Tools)
+                </h2>
+              </div>
+              <span className="text-[11px] text-[#64758c]">Tervalidasi Backend</span>
+            </div>
+
+            <div className="space-y-2">
+              {toolLogs.map((log) => (
+                <div
+                  key={log.id}
+                  className="p-2.5 rounded-lg bg-[#f8fafc] border border-[#e0e8f0] flex items-start justify-between gap-3 text-xs"
+                >
+                  <div>
+                    <code className="font-semibold text-[#16a34a]">{log.toolName}()</code>
+                    <p className="text-[#586c85] mt-0.5">{log.summary}</p>
+                  </div>
+                  <span className="text-[11px] text-[#64758c] shrink-0">{log.durationMs} ms</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Right: Proposal Comparison & Human-in-the-Loop Approval Gate */}
+        <div className="xl:col-span-6 bg-white rounded-xl border border-[#e0e8f0] p-5 space-y-5 h-fit">
+          <div className="flex items-center justify-between border-b border-[#e0e8f0] pb-4">
+            <div>
+              <h2 className="text-base font-semibold text-[#101318]">
+                Proposal Comparison (Human-in-the-Loop)
+              </h2>
+              <p className="text-xs text-[#64758c] mt-0.5">
+                Perubahan jadwal tidak disimpan sebelum Anda menyetujuinya
+              </p>
+            </div>
+            <span
+              className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
+                proposal.status === 'approved'
+                  ? 'bg-[#edfdf4] text-[#16a34a]'
+                  : proposal.status === 'rejected'
+                  ? 'bg-red-50 text-red-600'
+                  : 'bg-amber-50 text-amber-700'
+              }`}
+            >
+              {proposal.status === 'approved'
+                ? 'Disetujui & Tersimpan'
+                : proposal.status === 'rejected'
+                ? 'Ditolak'
+                : 'Menunggu Persetujuan'}
+            </span>
+          </div>
+
+          {/* Alasan Agronomi */}
+          <div className="p-3.5 rounded-xl bg-[#edfdf4] border border-[#bbf7d0] text-xs text-[#101318] leading-relaxed">
+            <p className="font-semibold text-[#16a34a] mb-1">Alasan Rekomendasi AI:</p>
+            {proposal.explanation}
+          </div>
+
+          {/* Side-by-Side Comparison */}
+          <div className="space-y-3">
+            {proposal.changes.map((item) => (
+              <div
+                key={item.taskId}
+                className="p-4 rounded-xl bg-[#f8fafc] border border-[#e0e8f0] space-y-2.5"
+              >
+                <p className="text-xs font-semibold text-[#101318]">{item.taskTitle}</p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-11 gap-2 items-center text-xs">
+                  <div className="sm:col-span-5 p-2.5 rounded-lg bg-white border border-[#e0e8f0]">
+                    <p className="text-[10px] uppercase tracking-wide text-[#64758c]">
+                      Jadwal Sebelumnya
+                    </p>
+                    <p className="font-semibold text-[#101318] mt-0.5">{item.oldDate}</p>
+                    <p className="text-[#64758c]">{formatRupiah(item.oldCost)}</p>
+                  </div>
+
+                  <div className="hidden sm:flex sm:col-span-1 justify-center text-[#16a34a]">
+                    <ArrowRight className="w-4 h-4" />
+                  </div>
+
+                  <div className="sm:col-span-5 p-2.5 rounded-lg bg-white border border-[#16a34a]">
+                    <p className="text-[10px] uppercase tracking-wide text-[#16a34a] font-semibold">
+                      Usulan Jadwal Baru
+                    </p>
+                    <p className="font-semibold text-[#101318] mt-0.5">{item.newDate}</p>
+                    <p className="text-[#16a34a] font-medium">{formatRupiah(item.newCost)}</p>
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-[#586c85]">{item.reason}</p>
+              </div>
+            ))}
+          </div>
+
+          {/* Budget Impact Summary */}
+          <div className="p-3.5 rounded-xl bg-[#f8fafc] border border-[#e0e8f0] flex items-center justify-between text-xs">
+            <span className="text-[#64758c]">Dampak Terhadap Anggaran:</span>
+            <span className="font-semibold text-[#101318]">
+              {proposal.budgetImpact === 0
+                ? 'Tidak ada tambahan biaya (Sisa: ' +
+                  formatRupiah(proposal.remainingBudgetAfter) +
+                  ')'
+                : formatRupiah(proposal.budgetImpact)}
+            </span>
+          </div>
+
+          {/* Approval Controls */}
+          {proposal.status === 'pending' ? (
+            <div className="space-y-3 pt-2 border-t border-[#e0e8f0]">
+              <input
+                type="text"
+                value={approvalNotes}
+                onChange={(e) => setApprovalNotes(e.target.value)}
+                placeholder="Catatan keputusan (opsional)..."
+                className="w-full h-9 px-3 text-xs border border-[#cfdbe7] rounded-lg focus:outline-none focus:border-[#16a34a]"
+              />
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => onRejectProposal(approvalNotes)}
+                  className="h-10 inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-red-50 text-red-600 text-xs font-semibold hover:bg-red-100 transition-colors"
+                >
+                  <XCircle className="w-4 h-4" />
+                  <span>Tolak Usulan</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onApproveProposal(approvalNotes)}
+                  className="h-10 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#16a34a] text-white text-xs font-semibold hover:bg-[#15803d] transition-colors shadow-xs"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Setujui & Simpan Jadwal</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="p-3 rounded-lg bg-[#f8fafc] border border-[#e0e8f0] flex items-center gap-2 text-xs text-[#586c85]">
+              <ShieldAlert className="w-4 h-4 text-[#16a34a] shrink-0" />
+              <span>
+                Keputusan Anda telah dicatat pada riwayat aktivitas. Anda dapat mengirim instruksi
+                baru di chat untuk membuat evaluasi lanjutan.
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
