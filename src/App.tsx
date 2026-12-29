@@ -288,13 +288,46 @@ export default function App() {
   };
 
   const handleDeleteFarm = async (id: string) => {
-    setFarms((prev) => prev.filter((f) => f.id !== id));
     if (!user.isDemo) {
       try {
         await deleteFarmApi(id, false);
-      } catch {
-        // Ignore if API unreachable
+      } catch (apiError) {
+        // Vite does not serve Vercel API routes, so use the authenticated
+        // Supabase browser client as a fallback when it is configured.
+        if (!supabase) {
+          throw new Error(
+            apiError instanceof Error
+              ? apiError.message
+              : 'Periksa koneksi backend lalu coba lagi.'
+          );
+        }
+
+        const { data, error } = await supabase
+          .from('farms')
+          .delete()
+          .eq('id', id)
+          .select('id')
+          .maybeSingle();
+
+        if (error || !data) {
+          throw new Error(error?.message || 'Lahan tidak ditemukan atau akses ditolak.');
+        }
       }
+    }
+
+    const deletedCycleIds = new Set(
+      cycles.filter((cycle) => cycle.farm_id === id).map((cycle) => cycle.id)
+    );
+    const remainingCycles = cycles.filter((cycle) => !deletedCycleIds.has(cycle.id));
+    setFarms((prev) => prev.filter((farm) => farm.id !== id));
+    setCycles(remainingCycles);
+    setTasks((prev) => prev.filter((task) => !deletedCycleIds.has(task.crop_cycle_id)));
+
+    if (deletedCycleIds.has(cycles[0]?.id || '')) {
+      const nextBudget = remainingCycles[0]?.id
+        ? await fetchBudgetApi(remainingCycles[0].id, user.isDemo).catch(() => null)
+        : null;
+      setTotalBudget(nextBudget ?? 0);
     }
   };
 

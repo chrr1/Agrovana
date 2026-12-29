@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import { MapPin, Plus, Trash2, Ruler } from 'lucide-react';
+import { MapPin, Plus, Trash2, Ruler, X, AlertTriangle } from 'lucide-react';
 import type { Farm } from '../types/agrovana';
 
 interface FarmsPageProps {
   farms: Farm[];
   onAddFarm: (farm: Omit<Farm, 'id'>) => void;
-  onDeleteFarm: (id: string) => void;
+  onDeleteFarm: (id: string) => Promise<void>;
 }
 
 export function FarmsPage({ farms, onAddFarm, onDeleteFarm }: FarmsPageProps) {
@@ -15,6 +15,25 @@ export function FarmsPage({ farms, onAddFarm, onDeleteFarm }: FarmsPageProps) {
   const [latitude, setLatitude] = useState('-6.3227');
   const [longitude, setLongitude] = useState('107.3376');
   const [soilNotes, setSoilNotes] = useState('');
+  const [farmToDelete, setFarmToDelete] = useState<Farm | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
+  const confirmDeleteFarm = async () => {
+    if (!farmToDelete || isDeleting) return;
+    setIsDeleting(true);
+    setDeleteError('');
+    try {
+      await onDeleteFarm(farmToDelete.id);
+      setFarmToDelete(null);
+    } catch (error) {
+      setDeleteError(
+        error instanceof Error ? error.message : 'Lahan gagal dihapus. Coba lagi.'
+      );
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   const parseDecimal = (val: string) => Number(val.trim().replace(',', '.'));
 
@@ -177,7 +196,10 @@ export function FarmsPage({ farms, onAddFarm, onDeleteFarm }: FarmsPageProps) {
                 </span>
                 <button
                   type="button"
-                  onClick={() => onDeleteFarm(farm.id)}
+                  onClick={() => {
+                    setDeleteError('');
+                    setFarmToDelete(farm);
+                  }}
                   className="p-2 rounded-lg text-[#64758c] hover:bg-red-50 hover:text-red-600 transition-colors"
                   title="Hapus lahan"
                 >
@@ -188,6 +210,79 @@ export function FarmsPage({ farms, onAddFarm, onDeleteFarm }: FarmsPageProps) {
           ))}
         </div>
       </div>
+
+      {farmToDelete && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !isDeleting) {
+              setFarmToDelete(null);
+            }
+          }}
+        >
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="delete-farm-title"
+            aria-describedby="delete-farm-description"
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600">
+                  <AlertTriangle className="h-5 w-5" />
+                </span>
+                <div>
+                  <h2 id="delete-farm-title" className="text-base font-semibold text-[#101318]">
+                    Hapus lahan?
+                  </h2>
+                  <p className="mt-1 text-sm text-[#64758c]">
+                    Lahan <span className="font-semibold text-[#101318]">{farmToDelete.name}</span> akan dihapus permanen.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup dialog"
+                disabled={isDeleting}
+                onClick={() => setFarmToDelete(null)}
+                className="rounded-lg p-1.5 text-[#64758c] hover:bg-slate-100 disabled:opacity-50"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p id="delete-farm-description" className="mt-4 text-sm leading-6 text-[#475569]">
+              Siklus budidaya, jadwal kegiatan, anggaran, data cuaca, proposal, dan keputusan terkait lahan ini juga akan terhapus. Riwayat proses AI tetap tersimpan tanpa tautan ke lahan.
+            </p>
+
+            {deleteError && (
+              <p role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+                {deleteError}
+              </p>
+            )}
+
+            <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => setFarmToDelete(null)}
+                className="h-10 rounded-lg border border-[#cfdbe7] px-4 text-sm font-medium text-[#334155] hover:bg-slate-50 disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => void confirmDeleteFarm()}
+                className="h-10 rounded-lg bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isDeleting ? 'Menghapus…' : 'Ya, hapus lahan'}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

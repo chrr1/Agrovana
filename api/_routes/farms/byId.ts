@@ -62,13 +62,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   if (req.method === 'DELETE') {
-    const { error } = await adminClient
+    const { data, error } = await adminClient
       .from('farms')
       .delete()
       .eq('id', farmId)
-      .eq('user_id', auth.userId);
+      .eq('user_id', auth.userId)
+      .select('id')
+      .maybeSingle();
 
     if (error) return sendError(res, 500, 'Gagal menghapus lahan.', error.message);
+    if (!data) return sendError(res, 404, 'Lahan tidak ditemukan atau bukan milik pengguna.');
     return sendJson(res, 200, { deleted: true, id: farmId });
   }
 
