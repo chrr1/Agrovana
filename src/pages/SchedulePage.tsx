@@ -30,6 +30,44 @@ const STATUS_BADGE: Record<TaskStatus, { label: string; className: string }> = {
   cancelled: { label: 'Dibatalkan', className: 'bg-red-50 text-red-600' },
 };
 
+function addDaysToIso(dateStr: string, days: number): Date | null {
+  const d = new Date(`${dateStr}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return null;
+  d.setUTCDate(d.getUTCDate() + days);
+  return d;
+}
+
+function formatShortDateId(dateStr: string, startOffset: number, endOffset: number): string {
+  const start = addDaysToIso(dateStr, startOffset);
+  const end = addDaysToIso(dateStr, endOffset);
+  if (!start || !end) return '';
+  const fmt = (d: Date) =>
+    d.toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'short',
+      timeZone: 'UTC',
+    });
+  return `${fmt(start)} – ${fmt(end)}`;
+}
+
+function calculateHst(plantingDate: string): number | null {
+  const plant = new Date(`${plantingDate}T00:00:00Z`);
+  if (Number.isNaN(plant.getTime())) return null;
+  const now = new Date();
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.floor((todayUtc - plant.getTime()) / (1000 * 60 * 60 * 24));
+}
+
+function estimateStageFromHst(hst: number): GrowthStage {
+  if (hst < -14) return 'persemaian';
+  if (hst < 0) return 'persiapan_lahan';
+  if (hst <= 7) return 'penanaman';
+  if (hst <= 45) return 'vegetatif';
+  if (hst <= 75) return 'reproduktif';
+  if (hst <= 105) return 'pematangan';
+  return 'panen';
+}
+
 export function SchedulePage({
   activeFarm,
   activeCycle,
@@ -61,6 +99,12 @@ export function SchedulePage({
   const currentStageIndex = GROWTH_STAGES.findIndex(
     (s) => s.key === activeCycle?.current_growth_stage
   );
+  const currentHst = activeCycle ? calculateHst(activeCycle.planting_date) : null;
+  const estimatedStageKey =
+    currentHst !== null ? estimateStageFromHst(currentHst) : null;
+  const estimatedStageInfo = estimatedStageKey
+    ? GROWTH_STAGES.find((s) => s.key === estimatedStageKey)
+    : null;
 
   const handleCreateCycleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -242,15 +286,35 @@ export function SchedulePage({
 
       {/* 7 Fase Pertumbuhan Padi (PRD Bagian 4.3) */}
       <div className="bg-white rounded-xl border border-[#e0e8f0] p-5">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+          <div className="flex flex-wrap items-center gap-2">
             <Sprout className="w-4 h-4 text-[#16a34a]" />
             <h2 className="text-sm font-semibold text-[#101318]">Fase Pertumbuhan Padi</h2>
+            {activeCycle && currentHst !== null && (
+              <span className="px-2 py-0.5 rounded-full bg-[#edfdf4] text-[#16a34a] text-[11px] font-medium">
+                {currentHst >= 0 ? `Umur ${currentHst} HST` : `H${currentHst} Menuju Tanam`}
+                {estimatedStageInfo ? ` · Estimasi: ${estimatedStageInfo.label}` : ''}
+              </span>
+            )}
           </div>
           {activeCycle && (
-            <span className="text-[11px] text-[#64758c]">
-              Klik fase untuk memperbarui status pertumbuhan
-            </span>
+            <div className="flex items-center gap-2">
+              {estimatedStageKey &&
+                estimatedStageKey !== activeCycle.current_growth_stage && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void onUpdateCycleStage(activeCycle.id, estimatedStageKey)
+                    }
+                    className="px-2.5 py-1 rounded-md bg-[#edfdf4] border border-[#bbf7d0] text-[11px] font-medium text-[#16a34a] hover:bg-[#dcfce7]"
+                  >
+                    Sesuaikan ke {estimatedStageInfo?.label}
+                  </button>
+                )}
+              <span className="text-[11px] text-[#64758c]">
+                Klik fase untuk ubah manual
+              </span>
+            </div>
           )}
         </div>
 
@@ -258,6 +322,13 @@ export function SchedulePage({
           {GROWTH_STAGES.map((stage, idx) => {
             const isCurrent = idx === currentStageIndex;
             const isDone = currentStageIndex >= 0 && idx < currentStageIndex;
+            const dateWindow = activeCycle
+              ? formatShortDateId(
+                  activeCycle.planting_date,
+                  stage.startHst,
+                  stage.endHst
+                )
+              : '';
             return (
               <button
                 key={stage.key}
@@ -278,6 +349,9 @@ export function SchedulePage({
                   {idx + 1}. {stage.label}
                 </p>
                 <p className="text-[11px] opacity-80 mt-0.5">{stage.dayRange}</p>
+                {dateWindow && (
+                  <p className="text-[10px] font-medium opacity-75 mt-1">{dateWindow}</p>
+                )}
               </button>
             );
           })}

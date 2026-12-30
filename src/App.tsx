@@ -660,28 +660,58 @@ export default function App() {
 
   const handleApproveProposal = async (notes: string) => {
     if (!proposal) return;
+    let apiResult: Awaited<ReturnType<typeof approveProposalApi>> | null = null;
     try {
-      await approveProposalApi({
+      apiResult = await approveProposalApi({
         proposalId: proposal.id,
         notes,
         isDemo: user.isDemo,
       });
     } catch {
-      // Fallback to local state update when running Vite without Vercel API server
+      // Fallback to local/Supabase state update when running Vite without Vercel API server
     }
 
-    setTasks((prev) =>
-      prev.map((task) => {
-        const change = proposal.changes.find((c) => c.taskId === task.id);
-        if (!change) return task;
-        return {
-          ...task,
-          scheduled_date: change.newDate,
-          estimated_cost: change.newCost,
-          status: 'rescheduled',
-        };
-      })
-    );
+    if (proposal.proposalType === 'initial_plan') {
+      const targetCycle = proposal.newCycle;
+      if (targetCycle) {
+        const activeCycleObj: CropCycle = { ...targetCycle, status: 'active' };
+        setCycles((prev) => {
+          const exists = prev.some((c) => c.id === activeCycleObj.id);
+          return exists
+            ? prev.map((c) => (c.id === activeCycleObj.id ? activeCycleObj : c))
+            : [activeCycleObj, ...prev];
+        });
+      }
+
+      if (typeof proposal.newBudget === 'number') {
+        setTotalBudget(proposal.newBudget);
+      }
+
+      const tasksToAdd: FarmTask[] =
+        apiResult?.createdTasks && apiResult.createdTasks.length > 0
+          ? apiResult.createdTasks
+          : (proposal.newTasks || []).map((t, idx) => ({
+              ...t,
+              id: `task-${Date.now()}-${idx}`,
+            }));
+
+      if (tasksToAdd.length > 0) {
+        setTasks((prev) => [...prev, ...tasksToAdd]);
+      }
+    } else {
+      setTasks((prev) =>
+        prev.map((task) => {
+          const change = proposal.changes.find((c) => c.taskId === task.id);
+          if (!change) return task;
+          return {
+            ...task,
+            scheduled_date: change.newDate,
+            estimated_cost: change.newCost,
+            status: 'rescheduled',
+          };
+        })
+      );
+    }
 
     setToolLogs((prev) => [
       ...prev,
@@ -689,7 +719,10 @@ export default function App() {
         id: `tc-save-${Date.now()}`,
         toolName: 'save_schedule',
         status: 'completed',
-        summary: 'Perubahan jadwal disetujui petani dan disimpan ke database.',
+        summary:
+          proposal.proposalType === 'initial_plan'
+            ? 'Rencana jadwal lengkap & anggaran disetujui petani dan disimpan ke database.'
+            : 'Perubahan jadwal disetujui petani dan disimpan ke database.',
         durationMs: 135,
       },
     ]);

@@ -8,14 +8,22 @@ import type {
   WeatherForecastDay,
 } from '../types/agrovana';
 
-export const GROWTH_STAGES: { key: GrowthStage; label: string; dayRange: string }[] = [
-  { key: 'persiapan_lahan', label: 'Persiapan Lahan', dayRange: 'Hari -14 s.d. -1' },
-  { key: 'persemaian', label: 'Persemaian', dayRange: 'Hari 1 s.d. 21' },
-  { key: 'penanaman', label: 'Penanaman', dayRange: 'Hari 22 s.d. 25' },
-  { key: 'vegetatif', label: 'Vegetatif', dayRange: 'Hari 26 s.d. 55' },
-  { key: 'reproduktif', label: 'Reproduktif', dayRange: 'Hari 56 s.d. 85' },
-  { key: 'pematangan', label: 'Pematangan', dayRange: 'Hari 86 s.d. 110' },
-  { key: 'panen', label: 'Panen', dayRange: 'Hari 111 s.d. 120' },
+export interface GrowthStageInfo {
+  key: GrowthStage;
+  label: string;
+  dayRange: string;
+  startHst: number;
+  endHst: number;
+}
+
+export const GROWTH_STAGES: GrowthStageInfo[] = [
+  { key: 'persiapan_lahan', label: 'Persiapan Lahan', dayRange: 'H-14 s.d. H-1', startHst: -14, endHst: -1 },
+  { key: 'persemaian', label: 'Persemaian', dayRange: 'H-21 s.d. H-1', startHst: -21, endHst: -1 },
+  { key: 'penanaman', label: 'Penanaman', dayRange: '0 s.d. 7 HST', startHst: 0, endHst: 7 },
+  { key: 'vegetatif', label: 'Vegetatif', dayRange: '8 s.d. 45 HST', startHst: 8, endHst: 45 },
+  { key: 'reproduktif', label: 'Reproduktif', dayRange: '46 s.d. 75 HST', startHst: 46, endHst: 75 },
+  { key: 'pematangan', label: 'Pematangan', dayRange: '76 s.d. 105 HST', startHst: 76, endHst: 105 },
+  { key: 'panen', label: 'Panen', dayRange: '106 s.d. 120 HST', startHst: 106, endHst: 120 },
 ];
 
 export const INITIAL_FARMS: Farm[] = [

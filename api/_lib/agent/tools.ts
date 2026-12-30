@@ -160,6 +160,37 @@ export const AGROVANA_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'generate_initial_plan',
+    description:
+      'Menyusun rencana budidaya padi lengkap dari Persiapan Lahan sampai Panen beserta alokasi anggaran awal (berstatus pending approval) ketika petani meminta dibuatkan jadwal penuh dengan anggaran tertentu atau belum memiliki jadwal kegiatan.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        farmId: {
+          type: Type.STRING,
+          description: 'ID lahan pertanian target.',
+        },
+        totalBudget: {
+          type: Type.NUMBER,
+          description: 'Total anggaran operasional dalam Rupiah (misal 5000000 untuk Rp 5.000.000).',
+        },
+        variety: {
+          type: Type.STRING,
+          description: 'Varietas padi (opsional, default Inpari 32 HDB).',
+        },
+        plantingDate: {
+          type: Type.STRING,
+          description: 'Tanggal tanam format YYYY-MM-DD (opsional, default tanggal hari ini atau siklus aktif).',
+        },
+        explanation: {
+          type: Type.STRING,
+          description: 'Penjelasan ringkas penyusunan jadwal dan pembagian anggaran dalam Bahasa Indonesia.',
+        },
+      },
+      required: ['farmId', 'totalBudget', 'explanation'],
+    },
+  },
+  {
     name: 'save_schedule',
     description:
       'Menyimpan perubahan jadwal ke database. HANYA dapat dijalankan setelah usulan berstatus approved oleh petani melalui gerbang persetujuan.',

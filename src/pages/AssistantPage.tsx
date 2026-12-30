@@ -257,47 +257,91 @@ export function AssistantPage({
             {proposal.explanation}
           </div>
 
-          {/* Side-by-Side Comparison */}
-          <div className="space-y-3">
-            {proposal.changes.map((item) => (
-              <div
-                key={item.taskId}
-                className="p-4 rounded-xl bg-[#f8fafc] border border-[#e0e8f0] space-y-2.5"
-              >
-                <p className="text-xs font-semibold text-[#101318]">{item.taskTitle}</p>
-
-                <div className="grid grid-cols-1 sm:grid-cols-11 gap-2 items-center text-xs">
-                  <div className="sm:col-span-5 p-2.5 rounded-lg bg-white border border-[#e0e8f0]">
-                    <p className="text-[10px] uppercase tracking-wide text-[#64758c]">
-                      Jadwal Sebelumnya
-                    </p>
-                    <p className="font-semibold text-[#101318] mt-0.5">{item.oldDate}</p>
-                    <p className="text-[#64758c]">{formatRupiah(item.oldCost)}</p>
-                  </div>
-
-                  <div className="hidden sm:flex sm:col-span-1 justify-center text-[#16a34a]">
-                    <ArrowRight className="w-4 h-4" />
-                  </div>
-
-                  <div className="sm:col-span-5 p-2.5 rounded-lg bg-white border border-[#16a34a]">
-                    <p className="text-[10px] uppercase tracking-wide text-[#16a34a] font-semibold">
-                      Usulan Jadwal Baru
-                    </p>
-                    <p className="font-semibold text-[#101318] mt-0.5">{item.newDate}</p>
-                    <p className="text-[#16a34a] font-medium">{formatRupiah(item.newCost)}</p>
-                  </div>
-                </div>
-
-                <p className="text-[11px] text-[#586c85]">{item.reason}</p>
+          {/* Side-by-Side Comparison or Full Initial Plan Preview */}
+          {proposal.proposalType === 'initial_plan' && proposal.newTasks ? (
+            <div className="space-y-3">
+              <div className="p-3 rounded-xl bg-[#f8fafc] border border-[#e0e8f0] flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-[#101318]">
+                  Rencana Jadwal Lengkap ({proposal.newTasks.length} Kegiatan)
+                </span>
+                {proposal.newBudget !== undefined && (
+                  <span className="font-semibold text-[#16a34a]">
+                    Anggaran: {formatRupiah(proposal.newBudget)}
+                  </span>
+                )}
               </div>
-            ))}
-          </div>
+
+              <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                {proposal.newTasks.map((task, idx) => (
+                  <div
+                    key={`${task.title}-${idx}`}
+                    className="p-3 rounded-xl bg-[#f8fafc] border border-[#e0e8f0] flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#101318] truncate">
+                        {idx + 1}. {task.title}
+                      </p>
+                      <p className="text-[11px] text-[#64758c] mt-0.5">
+                        {task.scheduled_date} · {task.description}
+                      </p>
+                    </div>
+                    <span className="font-semibold text-[#16a34a] shrink-0">
+                      {formatRupiah(task.estimated_cost)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {proposal.changes.map((item) => (
+                <div
+                  key={item.taskId}
+                  className="p-4 rounded-xl bg-[#f8fafc] border border-[#e0e8f0] space-y-2.5"
+                >
+                  <p className="text-xs font-semibold text-[#101318]">{item.taskTitle}</p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-11 gap-2 items-center text-xs">
+                    <div className="sm:col-span-5 p-2.5 rounded-lg bg-white border border-[#e0e8f0]">
+                      <p className="text-[10px] uppercase tracking-wide text-[#64758c]">
+                        Jadwal Sebelumnya
+                      </p>
+                      <p className="font-semibold text-[#101318] mt-0.5">{item.oldDate}</p>
+                      <p className="text-[#64758c]">{formatRupiah(item.oldCost)}</p>
+                    </div>
+
+                    <div className="hidden sm:flex sm:col-span-1 justify-center text-[#16a34a]">
+                      <ArrowRight className="w-4 h-4" />
+                    </div>
+
+                    <div className="sm:col-span-5 p-2.5 rounded-lg bg-white border border-[#16a34a]">
+                      <p className="text-[10px] uppercase tracking-wide text-[#16a34a] font-semibold">
+                        Usulan Jadwal Baru
+                      </p>
+                      <p className="font-semibold text-[#101318] mt-0.5">{item.newDate}</p>
+                      <p className="text-[#16a34a] font-medium">{formatRupiah(item.newCost)}</p>
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-[#586c85]">{item.reason}</p>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Budget Impact Summary */}
           <div className="p-3.5 rounded-xl bg-[#f8fafc] border border-[#e0e8f0] flex items-center justify-between text-xs">
-            <span className="text-[#64758c]">Dampak Terhadap Anggaran:</span>
+            <span className="text-[#64758c]">
+              {proposal.proposalType === 'initial_plan'
+                ? 'Total Estimasi & Cadangan:'
+                : 'Dampak Terhadap Anggaran:'}
+            </span>
             <span className="font-semibold text-[#101318]">
-              {proposal.budgetImpact === 0
+              {proposal.proposalType === 'initial_plan'
+                ? `${formatRupiah(proposal.budgetImpact)} (Sisa cadangan: ${formatRupiah(
+                    proposal.remainingBudgetAfter
+                  )})`
+                : proposal.budgetImpact === 0
                 ? 'Tidak ada tambahan biaya (Sisa: ' +
                   formatRupiah(proposal.remainingBudgetAfter) +
                   ')'

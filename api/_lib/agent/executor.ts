@@ -9,6 +9,7 @@ import type {
   WeatherForecastDay,
 } from '../../../src/types/agrovana.js';
 import {
+  buildInitialRicePlan,
   calculateBudgetSummary,
   evaluateTasksAgainstWeather,
   validatePlanProposal,
@@ -103,6 +104,15 @@ export class AgentToolExecutor {
           String(args.explanation || ''),
           Array.isArray(args.changes) ? args.changes : []
         );
+      case 'generate_initial_plan':
+        return this.generateInitialPlan({
+          farmId: String(args.farmId || ''),
+          totalBudget: Number(args.totalBudget || 0),
+          variety: typeof args.variety === 'string' ? args.variety : undefined,
+          plantingDate:
+            typeof args.plantingDate === 'string' ? args.plantingDate : undefined,
+          explanation: String(args.explanation || ''),
+        });
       case 'save_schedule':
         return {
           blocked: true,
@@ -383,6 +393,144 @@ export class AgentToolExecutor {
     };
   }
 
+  private async generateInitialPlan(params: {
+    farmId: string;
+    totalBudget: number;
+    variety?: string;
+    plantingDate?: string;
+    explanation: string;
+  }): Promise<Record<string, unknown>> {
+    const farms = await this.loadFarms();
+    const farm = farms.find((f) => f.id === params.farmId) || farms[0];
+    if (!farm) {
+      return { created: false, error: 'Lahan tidak ditemukan.' };
+    }
+
+    if (!Number.isFinite(params.totalBudget) || params.totalBudget <= 0) {
+      return { created: false, error: 'Total anggaran harus lebih dari 0.' };
+    }
+
+    const existingCycles = await this.loadCycles([farm.id]);
+    let targetCycle =
+      existingCycles.find((c) => c.status === 'active') ?? existingCycles[0];
+
+    const variety =
+      params.variety?.trim() || targetCycle?.variety || 'Inpari 32 HDB';
+    const plantingDate =
+      params.plantingDate && /^\d{4}-\d{2}-\d{2}$/.test(params.plantingDate)
+        ? params.plantingDate
+        : targetCycle?.planting_date || new Date().toISOString().slice(0, 10);
+
+    let forecast = this.ctx.cachedForecast;
+    if (!forecast) {
+      const weatherRes = await this.getWeatherForecast(farm.id);
+      forecast = (weatherRes.forecast as WeatherForecastDay[]) || [];
+    }
+
+    const plan = buildInitialRicePlan({
+      variety,
+      plantingDate,
+      totalBudget: params.totalBudget,
+      forecast,
+    });
+
+    let cycleId = targetCycle?.id || `cycle-${Date.now()}`;
+    let createdNewCycle = false;
+
+    if (!targetCycle) {
+      createdNewCycle = true;
+      const cyclePayload: Omit<CropCycle, 'id'> = {
+        farm_id: farm.id,
+        variety,
+        planting_date: plantingDate,
+        current_growth_stage: 'persiapan_lahan',
+        status: 'planned',
+        plant_condition_notes: `Disusun otomatis oleh Agrovana AI dengan anggaran Rp ${params.totalBudget.toLocaleString('id-ID')}.`,
+      };
+
+      if (!this.ctx.isDemo && this.ctx.adminClient) {
+        const { data: insertedCycle, error: cycleErr } = await this.ctx.adminClient
+          .from('crop_cycles')
+          .insert(cyclePayload)
+          .select('*')
+          .single();
+        if (cycleErr) {
+          throw new Error(`Gagal menyiapkan siklus budidaya: ${cycleErr.message}`);
+        }
+        targetCycle = insertedCycle as CropCycle;
+        cycleId = targetCycle.id;
+      } else {
+        targetCycle = { id: cycleId, ...cyclePayload };
+      }
+    }
+
+    const newTasks = plan.tasks.map((t) => ({
+      ...t,
+      crop_cycle_id: cycleId,
+    }));
+
+    const explanation =
+      params.explanation.trim() ||
+      `Rencana budidaya padi ${variety} untuk ${farm.name} telah disusun dari Persiapan Lahan hingga Panen (7 kegiatan) dengan alokasi biaya Rp ${plan.totalAllocated.toLocaleString('id-ID')} dari total anggaran Rp ${params.totalBudget.toLocaleString('id-ID')} (cadangan adaptasi Rp ${plan.remainingReserve.toLocaleString('id-ID')}).`;
+
+    let proposalId = `prop-${Date.now()}`;
+    const createdAt = new Date().toISOString();
+
+    if (!this.ctx.isDemo && this.ctx.adminClient) {
+      const { data, error } = await this.ctx.adminClient
+        .from('plan_proposals')
+        .insert({
+          agent_run_id: this.ctx.agentRunId,
+          crop_cycle_id: cycleId,
+          proposal_data: {
+            proposalType: 'initial_plan',
+            farmId: farm.id,
+            newBudget: params.totalBudget,
+            activateCycle: createdNewCycle,
+            newTasks,
+            budgetImpact: plan.totalAllocated,
+            remainingBudgetAfter: plan.remainingReserve,
+          },
+          explanation,
+          status: 'pending',
+        })
+        .select('id, created_at')
+        .single();
+
+      if (error) {
+        throw new Error(`Gagal menyimpan usulan rencana awal: ${error.message}`);
+      }
+      proposalId = data.id;
+    }
+
+    const proposal: PlanProposal = {
+      id: proposalId,
+      status: 'pending',
+      proposalType: 'initial_plan',
+      explanation,
+      budgetImpact: plan.totalAllocated,
+      remainingBudgetAfter: plan.remainingReserve,
+      changes: [],
+      newBudget: params.totalBudget,
+      newCycle: targetCycle,
+      newTasks,
+      createdAt,
+    };
+
+    this.ctx.latestProposal = proposal;
+
+    return {
+      created: true,
+      proposal,
+      summary: {
+        tasksCount: newTasks.length,
+        totalAllocated: plan.totalAllocated,
+        remainingReserve: plan.remainingReserve,
+        weatherAdjustedCount: plan.weatherAdjustedCount,
+      },
+    };
+  }
+
   private summarizeResult(toolName: string, result: Record<string, unknown>): string {
     switch (toolName) {
       case 'get_farm_data':
@@ -401,6 +549,10 @@ export class AgentToolExecutor {
         return result.valid ? 'Usulan jadwal valid dan sesuai anggaran' : 'Usulan gagal validasi';
       case 'generate_plan_proposal':
         return result.created ? 'Menyusun usulan penyesuaian jadwal (pending approval)' : 'Usulan belum dapat dibuat';
+      case 'generate_initial_plan':
+        return result.created
+          ? 'Menyusun rencana budidaya penuh & alokasi anggaran (pending approval)'
+          : 'Rencana awal belum dapat dibuat';
       case 'save_schedule':
         return 'Diblokir oleh gerbang Human-in-the-Loop';
       default:

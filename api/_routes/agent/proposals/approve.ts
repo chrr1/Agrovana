@@ -70,8 +70,101 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const proposalData = proposal.proposal_data as {
+    proposalType?: 'reschedule' | 'initial_plan';
+    newBudget?: number;
+    newTasks?: Array<Omit<FarmTask, 'id'>>;
     changes?: ProposalChangeItem[];
   };
+
+  if (proposalData?.proposalType === 'initial_plan') {
+    const newTasks = Array.isArray(proposalData.newTasks)
+      ? proposalData.newTasks
+      : [];
+    const newBudget = Number(proposalData.newBudget ?? 0);
+
+    const totalCost = newTasks.reduce((s, t) => s + Number(t.estimated_cost || 0), 0);
+    if (newBudget < 0 || totalCost > newBudget) {
+      return sendError(
+        res,
+        422,
+        'Total estimasi jadwal awal melebihi anggaran yang ditetapkan.'
+      );
+    }
+
+    await adminClient
+      .from('crop_cycles')
+      .update({ status: 'active' })
+      .eq('id', proposal.crop_cycle_id);
+
+    if (newBudget > 0) {
+      const { error: budgetErr } = await adminClient
+        .from('farm_budgets')
+        .upsert(
+          {
+            crop_cycle_id: proposal.crop_cycle_id,
+            total_budget: newBudget,
+            currency: 'IDR',
+          },
+          { onConflict: 'crop_cycle_id' }
+        );
+      if (budgetErr) {
+        return sendError(res, 500, 'Gagal menyimpan anggaran baru.', budgetErr.message);
+      }
+    }
+
+    let createdTasks: FarmTask[] = [];
+    if (newTasks.length > 0) {
+      const payload = newTasks.map((t) => ({
+        ...t,
+        crop_cycle_id: proposal.crop_cycle_id,
+      }));
+      const { data: insertedTasks, error: insertErr } = await adminClient
+        .from('farm_tasks')
+        .insert(payload)
+        .select('*');
+
+      if (insertErr) {
+        await adminClient
+          .from('plan_proposals')
+          .update({ status: 'failed' })
+          .eq('id', proposalId);
+        return sendError(
+          res,
+          500,
+          'Gagal menyimpan daftar kegiatan awal ke database.',
+          insertErr.message
+        );
+      }
+      createdTasks = (insertedTasks || []) as FarmTask[];
+    }
+
+    const decidedAt = new Date().toISOString();
+    await adminClient.from('approvals').insert({
+      proposal_id: proposalId,
+      user_id: auth.userId,
+      decision: 'approved',
+      notes: notes || null,
+      decided_at: decidedAt,
+    });
+
+    await adminClient
+      .from('plan_proposals')
+      .update({ status: 'applied' })
+      .eq('id', proposalId);
+
+    return sendJson(res, 200, {
+      proposalId,
+      proposalType: 'initial_plan',
+      status: 'applied',
+      decision: 'approved',
+      notes,
+      appliedBudget: newBudget,
+      createdTasks,
+      cropCycleId: proposal.crop_cycle_id,
+      appliedAt: decidedAt,
+    });
+  }
+
   const baseChanges = Array.isArray(proposalData?.changes)
     ? proposalData.changes
     : [];

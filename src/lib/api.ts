@@ -233,11 +233,20 @@ export async function runAgentChatApi(params: {
   return (await res.json()) as AgentChatResponse;
 }
 
+export interface ApproveProposalResponse {
+  proposalId: string;
+  proposalType?: 'reschedule' | 'initial_plan';
+  status: string;
+  appliedBudget?: number;
+  createdTasks?: FarmTask[];
+  cropCycleId?: string;
+}
+
 export async function approveProposalApi(params: {
   proposalId: string;
   notes: string;
   isDemo: boolean;
-}): Promise<void> {
+}): Promise<ApproveProposalResponse> {
   const headers = await buildAuthHeaders(params.isDemo);
   const res = await fetch(`/api/agent/proposals/${encodeURIComponent(params.proposalId)}/approve`, {
     method: 'POST',
@@ -249,6 +258,8 @@ export async function approveProposalApi(params: {
     const errBody = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(errBody.error || `HTTP ${res.status}`);
   }
+
+  return (await res.json()) as ApproveProposalResponse;
 }
 
 export async function rejectProposalApi(params: {

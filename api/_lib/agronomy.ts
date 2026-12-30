@@ -320,3 +320,143 @@ export function validatePlanProposal(
     budgetSummary,
   };
 }
+
+export interface InitialRicePlanTask {
+  title: string;
+  description: string;
+  task_type: FarmTask['task_type'];
+  scheduled_date: string;
+  estimated_cost: number;
+  actual_cost: null;
+  status: 'pending';
+}
+
+export interface InitialRicePlanResult {
+  tasks: InitialRicePlanTask[];
+  totalAllocated: number;
+  remainingReserve: number;
+  weatherAdjustedCount: number;
+}
+
+/**
+ * Generates a full 7-stage rice cultivation schedule from land preparation to harvest,
+ * allocating ~90% of totalBudget proportionally across activities and keeping ~10% as
+ * an adaptive reserve, while avoiding heavy-rain dates in the forecast.
+ */
+export function buildInitialRicePlan(params: {
+  variety: string;
+  plantingDate: string;
+  totalBudget: number;
+  forecast: WeatherForecastDay[];
+}): InitialRicePlanResult {
+  const { variety, plantingDate, totalBudget, forecast } = params;
+  const forecastMap = new Map(forecast.map((f) => [f.date, f]));
+
+  const templates: Array<{
+    title: string;
+    description: string;
+    task_type: FarmTask['task_type'];
+    offsetDays: number;
+    weight: number;
+  }> = [
+    {
+      title: 'Olah Tanah & Perbaikan Pematang',
+      description: 'Pembajakan traktor, pelumpuran, dan perataan lahan sebelum tanam.',
+      task_type: 'persiapan_lahan',
+      offsetDays: -10,
+      weight: 0.18,
+    },
+    {
+      title: `Persemaian Bibit ${variety}`,
+      description: 'Penyiapan bedengan semai dan pemeliharaan bibit hingga siap tanam.',
+      task_type: 'persemaian',
+      offsetDays: -18,
+      weight: 0.12,
+    },
+    {
+      title: `Penanaman Bibit ${variety}`,
+      description: 'Tanam pindah sistem jajar legowo 2:1 sesuai anjuran Kementan RI.',
+      task_type: 'penanaman',
+      offsetDays: 0,
+      weight: 0.2,
+    },
+    {
+      title: 'Pemupukan Susulan I (Urea + NPK)',
+      description: 'Aplikasi pupuk susulan fase vegetatif awal (14–21 HST).',
+      task_type: 'pemupukan',
+      offsetDays: 18,
+      weight: 0.16,
+    },
+    {
+      title: 'Penyiangan Gulma & Pengaturan Air',
+      description: 'Pengendalian gulma mekanis dan pemeriksaan saluran drainase.',
+      task_type: 'pemeliharaan',
+      offsetDays: 24,
+      weight: 0.08,
+    },
+    {
+      title: 'Pemupukan Susulan II & Pengamatan OPT',
+      description: 'Pemupukan fase primordia dan pemantauan hama/penyakit terpadu.',
+      task_type: 'pemupukan',
+      offsetDays: 40,
+      weight: 0.14,
+    },
+    {
+      title: 'Panen & Pascapanen Padi',
+      description: 'Panen saat 90–95% bulir menguning dan penanganan gabah kering panen.',
+      task_type: 'panen',
+      offsetDays: 110,
+      weight: 0.12,
+    },
+  ];
+
+  // Allocate 90% of budget across tasks, keeping 10% as adaptation reserve
+  const allocatableBudget = Math.max(0, Math.round(totalBudget * 0.9));
+  let weatherAdjustedCount = 0;
+
+  const tasks: InitialRicePlanTask[] = templates.map((tpl) => {
+    let scheduledDate = addDaysIso(plantingDate, tpl.offsetDays);
+    const weather = forecastMap.get(scheduledDate);
+    if (
+      weather &&
+      ((tpl.task_type === 'pemupukan' && weather.precipitationMm >= 15) ||
+        (tpl.task_type === 'pemeliharaan' && weather.precipitationMm >= 18) ||
+        (tpl.task_type === 'panen' && weather.precipitationMm >= 20))
+    ) {
+      scheduledDate = findSaferDate(scheduledDate, forecast, 10);
+      weatherAdjustedCount += 1;
+    }
+
+    const rawCost = allocatableBudget * tpl.weight;
+    const roundedCost =
+      totalBudget >= 100000 ? Math.round(rawCost / 10000) * 10000 : Math.round(rawCost);
+
+    return {
+      title: tpl.title,
+      description: tpl.description,
+      task_type: tpl.task_type,
+      scheduled_date: scheduledDate,
+      estimated_cost: roundedCost,
+      actual_cost: null,
+      status: 'pending',
+    };
+  });
+
+  // Ensure sum never exceeds totalBudget
+  let totalAllocated = tasks.reduce((sum, t) => sum + t.estimated_cost, 0);
+  if (totalAllocated > totalBudget && tasks.length > 0) {
+    const excess = totalAllocated - totalBudget;
+    tasks[tasks.length - 1].estimated_cost = Math.max(
+      0,
+      tasks[tasks.length - 1].estimated_cost - excess
+    );
+    totalAllocated = tasks.reduce((sum, t) => sum + t.estimated_cost, 0);
+  }
+
+  return {
+    tasks,
+    totalAllocated,
+    remainingReserve: Math.max(0, totalBudget - totalAllocated),
+    weatherAdjustedCount,
+  };
+}
