@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Wallet, Save } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -13,13 +13,25 @@ import type { FarmTask } from '../types/agrovana';
 import { formatRupiah } from '../data/mockData';
 
 interface BudgetPageProps {
+  activeFarmName?: string;
+  activeCycleVariety?: string;
   totalBudget: number;
   tasks: FarmTask[];
   onUpdateBudget: (newBudget: number) => void;
 }
 
-export function BudgetPage({ totalBudget, tasks, onUpdateBudget }: BudgetPageProps) {
+export function BudgetPage({
+  activeFarmName,
+  activeCycleVariety,
+  totalBudget,
+  tasks,
+  onUpdateBudget,
+}: BudgetPageProps) {
   const [budgetInput, setBudgetInput] = useState(String(totalBudget));
+
+  useEffect(() => {
+    setBudgetInput(String(totalBudget));
+  }, [totalBudget]);
 
   const totalEstimated = tasks
     .filter((t) => t.status !== 'cancelled')
@@ -47,7 +59,9 @@ export function BudgetPage({ totalBudget, tasks, onUpdateBudget }: BudgetPagePro
         <div>
           <h1 className="text-xl font-semibold text-[#101318]">Anggaran Budidaya</h1>
           <p className="text-sm text-[#64758c] mt-0.5">
-            Pantau batas anggaran, estimasi biaya rencana, dan realisasi pengeluaran
+            {activeFarmName
+              ? `${activeFarmName}${activeCycleVariety ? ` · ${activeCycleVariety}` : ''}`
+              : 'Pantau batas anggaran, estimasi biaya rencana, dan realisasi pengeluaran'}
           </p>
         </div>
 

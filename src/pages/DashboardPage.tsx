@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   MapPin,
   Calendar,
@@ -29,19 +29,22 @@ import type {
   FarmTask,
   NavPage,
   PlanProposal,
+  ToolCallLog,
   WeatherForecastDay,
 } from '../types/agrovana';
 import { formatRupiah, GROWTH_STAGES } from '../data/mockData';
 
 interface DashboardPageProps {
   farms: Farm[];
+  selectedFarmId: string;
   cycles: CropCycle[];
   tasks: FarmTask[];
   totalBudget: number;
   weather: WeatherForecastDay[];
+  toolLogs: ToolCallLog[];
   proposal: PlanProposal | null;
   onNavigate: (page: NavPage) => void;
-  onSelectFarm?: (farmId: string) => Promise<void> | void;
+  onSelectFarm: (farmId: string) => Promise<void> | void;
 }
 
 // Exact 23 tapered radial rays from Figma's Production Overview gauge (viewBox 0 0 170 114)
@@ -73,30 +76,20 @@ const GAUGE_RAYS = [
 
 export function DashboardPage({
   farms,
+  selectedFarmId,
   cycles,
   tasks,
   totalBudget,
   weather,
+  toolLogs,
   proposal,
   onNavigate,
   onSelectFarm,
 }: DashboardPageProps) {
   const [unit, setUnit] = useState<'C' | 'F'>('C');
-  const [selectedFarmId, setSelectedFarmId] = useState(farms[0]?.id ?? '');
-
-  useEffect(() => {
-    if (farms.length === 0) {
-      setSelectedFarmId('');
-      return;
-    }
-    if (!farms.some((f) => f.id === selectedFarmId)) {
-      setSelectedFarmId(farms[0].id);
-    }
-  }, [farms, selectedFarmId]);
 
   const handleFarmSelect = (farmId: string) => {
-    setSelectedFarmId(farmId);
-    if (onSelectFarm && farmId) {
+    if (farmId) {
       void onSelectFarm(farmId);
     }
   };
@@ -361,12 +354,10 @@ export function DashboardPage({
             </h2>
             <div className="flex items-center gap-2">
               <span className="h-7 px-2.5 bg-white border border-[#d6e2ef] rounded-md text-[11px] font-medium text-[#101318] inline-flex items-center gap-1">
-                {activeCycle?.variety ?? 'Inpari 32'}
-                <ChevronDown className="w-3 h-3 text-[#64758c]" />
+                {activeCycle?.variety ?? 'Belum Ada Siklus'}
               </span>
               <span className="h-7 px-2.5 bg-white border border-[#d6e2ef] rounded-md text-[11px] font-medium text-[#101318] inline-flex items-center gap-1">
-                2026/2027
-                <ChevronDown className="w-3 h-3 text-[#64758c]" />
+                {activeCycle?.planting_date ? activeCycle.planting_date.slice(0, 4) : new Date().getFullYear()}
               </span>
             </div>
           </div>
@@ -376,7 +367,7 @@ export function DashboardPage({
             {highlightTask && (
               <div className="hidden sm:flex flex-col items-center absolute left-1/2 -translate-x-1/2 top-2 z-10 pointer-events-none">
                 <div className="bg-[#16a34a] text-white rounded-md px-3 py-1.5 text-center shadow-sm">
-                  <p className="text-[10px] text-emerald-100 leading-none">Pemupukan I</p>
+                  <p className="text-[10px] text-emerald-100 leading-none">{highlightTask.name}</p>
                   <p className="text-xs font-semibold mt-0.5 leading-none">
                     Rp{highlightTask.estimasi}rb
                   </p>
@@ -599,7 +590,9 @@ export function DashboardPage({
                 </div>
                 <span className="text-xs font-medium text-[#101318]">Tool Calling</span>
               </div>
-              <span className="text-xs font-medium text-[#101318]">6+ Tools</span>
+              <span className="text-xs font-medium text-[#101318]">
+                {toolLogs.length > 0 ? `${toolLogs.length} Tools` : 'Siap'}
+              </span>
             </div>
 
             <div className="py-3 flex items-center justify-between gap-2">

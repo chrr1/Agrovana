@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { CalendarDays, CheckCircle2, Clock, Plus, Sprout } from 'lucide-react';
 import type {
   CropCycle,
@@ -10,8 +10,8 @@ import type {
 import { formatRupiah, GROWTH_STAGES } from '../data/mockData';
 
 interface SchedulePageProps {
-  farms: Farm[];
-  cycles: CropCycle[];
+  activeFarm?: Farm;
+  activeCycle?: CropCycle;
   tasks: FarmTask[];
   onCreateCycle: (
     cycle: Omit<CropCycle, 'id'>,
@@ -31,35 +31,16 @@ const STATUS_BADGE: Record<TaskStatus, { label: string; className: string }> = {
 };
 
 export function SchedulePage({
-  farms,
-  cycles,
+  activeFarm,
+  activeCycle,
   tasks,
   onCreateCycle,
   onUpdateCycleStage,
   onAddTask,
   onUpdateTaskStatus,
 }: SchedulePageProps) {
-  const [selectedFarmId, setSelectedFarmId] = useState(farms[0]?.id ?? '');
   const [showNewCycleForm, setShowNewCycleForm] = useState(false);
-
-  useEffect(() => {
-    if (farms.length === 0) {
-      setSelectedFarmId('');
-      return;
-    }
-    if (!farms.some((f) => f.id === selectedFarmId)) {
-      setSelectedFarmId(farms[0].id);
-    }
-  }, [farms, selectedFarmId]);
-
-  const activeFarm = farms.find((f) => f.id === selectedFarmId) ?? farms[0];
-  const farmCycles = activeFarm
-    ? cycles.filter((c) => c.farm_id === activeFarm.id)
-    : [];
-  const activeCycle = farmCycles.find((c) => c.status === 'active') ?? farmCycles[0];
-  const cycleTasks = activeCycle
-    ? tasks.filter((t) => t.crop_cycle_id === activeCycle.id)
-    : [];
+  const cycleTasks = tasks;
 
   // Cycle form state
   const [variety, setVariety] = useState('Inpari 32 HDB');
@@ -144,22 +125,11 @@ export function SchedulePage({
         </div>
 
         <div className="flex items-center gap-2">
-          <select
-            value={selectedFarmId}
-            onChange={(e) => setSelectedFarmId(e.target.value)}
-            disabled={farms.length === 0}
-            className="h-9 px-3 text-xs font-medium bg-white border border-[#cfdbe7] rounded-lg text-[#101318] disabled:opacity-60"
-          >
-            {farms.length === 0 ? (
-              <option value="">Belum ada lahan</option>
-            ) : (
-              farms.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))
-            )}
-          </select>
+          {activeFarm && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#edfdf4] border border-[#bbf7d0] text-xs font-medium text-[#16a34a]">
+              Lahan Aktif: {activeFarm.name}
+            </span>
+          )}
 
           {activeFarm && (
             <button

@@ -20,6 +20,8 @@ interface ChatMessage {
 }
 
 interface AssistantPageProps {
+  isDemo: boolean;
+  activeFarmName?: string;
   toolLogs: ToolCallLog[];
   proposal: PlanProposal | null;
   onRunAgentPrompt: (prompt: string) => Promise<string>;
@@ -28,6 +30,8 @@ interface AssistantPageProps {
 }
 
 export function AssistantPage({
+  isDemo,
+  activeFarmName,
   toolLogs,
   proposal,
   onRunAgentPrompt,
@@ -37,20 +41,33 @@ export function AssistantPage({
   const [prompt, setPrompt] = useState('');
   const [approvalNotes, setApprovalNotes] = useState('');
   const [isSending, setIsSending] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'm-1',
-      role: 'user',
-      text: 'Periksa jadwal kegiatan sawah saya. Kondisi cuaca beberapa hari ini berubah hujan. Evaluasi kegiatan berikutnya dan sesuaikan dengan anggaran yang tersedia.',
-      timestamp: '11:44 WIB',
-    },
-    {
-      id: 'm-2',
-      role: 'assistant',
-      text: 'Saya telah memeriksa data lahan Sawah Blok A, jadwal budidaya Inpari 32 HDB, prakiraan BMKG, serta sisa anggaran Anda. Ditemukan risiko pencucian pupuk pada Pemupukan Susulan I (29 Des). Silakan tinjau usulan penyesuaian jadwal di panel sebelah kanan sebelum saya menyimpannya.',
-      timestamp: '11:45 WIB',
-    },
-  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() =>
+    isDemo
+      ? [
+          {
+            id: 'm-1',
+            role: 'user',
+            text: 'Periksa jadwal kegiatan sawah saya. Kondisi cuaca beberapa hari ini berubah hujan. Evaluasi kegiatan berikutnya dan sesuaikan dengan anggaran yang tersedia.',
+            timestamp: '11:44 WIB',
+          },
+          {
+            id: 'm-2',
+            role: 'assistant',
+            text: 'Saya telah memeriksa data lahan Sawah Blok A, jadwal budidaya Inpari 32 HDB, prakiraan BMKG, serta sisa anggaran Anda. Ditemukan risiko pencucian pupuk pada Pemupukan Susulan I (29 Des). Silakan tinjau usulan penyesuaian jadwal di panel sebelah kanan sebelum saya menyimpannya.',
+            timestamp: '11:45 WIB',
+          },
+        ]
+      : [
+          {
+            id: 'm-welcome',
+            role: 'assistant',
+            text: `Halo! Saya Agrovana AI Assistant.${
+              activeFarmName ? ` Lahan aktif saat ini: ${activeFarmName}.` : ''
+            } Kirim instruksi untuk mengevaluasi jadwal budidaya terhadap prakiraan cuaca dan batas anggaran Anda.`,
+            timestamp: 'Sekarang',
+          },
+        ]
+  );
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();

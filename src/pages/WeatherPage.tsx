@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   MapPin,
   CloudRain,
@@ -12,43 +12,24 @@ import {
 import type { Farm, WeatherForecastDay } from '../types/agrovana';
 
 interface WeatherPageProps {
-  farms: Farm[];
+  activeFarm?: Farm;
   weather: WeatherForecastDay[];
-  onSelectFarm?: (farmId: string) => Promise<void> | void;
+  onRefreshWeather?: () => Promise<void> | void;
 }
 
-export function WeatherPage({ farms, weather, onSelectFarm }: WeatherPageProps) {
+export function WeatherPage({ activeFarm, weather, onRefreshWeather }: WeatherPageProps) {
   const [unit, setUnit] = useState<'C' | 'F'>('C');
-  const [selectedFarmId, setSelectedFarmId] = useState(farms[0]?.id ?? '');
   const [refreshing, setRefreshing] = useState(false);
 
-  useEffect(() => {
-    if (!selectedFarmId && farms[0]?.id) {
-      setSelectedFarmId(farms[0].id);
-    }
-  }, [farms, selectedFarmId]);
-
-  const selectedFarm = farms.find((f) => f.id === selectedFarmId) ?? farms[0];
+  const selectedFarm = activeFarm;
   const today = weather[0];
   const upcoming = weather.slice(1);
 
-  const handleFarmChange = async (farmId: string) => {
-    setSelectedFarmId(farmId);
-    if (onSelectFarm) {
-      setRefreshing(true);
-      try {
-        await onSelectFarm(farmId);
-      } finally {
-        setRefreshing(false);
-      }
-    }
-  };
-
   const handleRefresh = async () => {
-    if (!selectedFarm || !onSelectFarm || refreshing) return;
+    if (!selectedFarm || !onRefreshWeather || refreshing) return;
     setRefreshing(true);
     try {
-      await onSelectFarm(selectedFarm.id);
+      await onRefreshWeather();
     } finally {
       setRefreshing(false);
     }
@@ -67,22 +48,11 @@ export function WeatherPage({ farms, weather, onSelectFarm }: WeatherPageProps) 
         </div>
 
         <div className="flex items-center gap-2">
-          <select
-            value={selectedFarmId}
-            onChange={(e) => void handleFarmChange(e.target.value)}
-            disabled={farms.length === 0}
-            className="h-9 px-3 text-xs font-medium bg-white border border-[#cfdbe7] rounded-lg text-[#101318] disabled:opacity-60"
-          >
-            {farms.length === 0 ? (
-              <option value="">Belum ada lahan</option>
-            ) : (
-              farms.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))
-            )}
-          </select>
+          {selectedFarm && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#edfdf4] border border-[#bbf7d0] text-xs font-medium text-[#16a34a]">
+              {selectedFarm.name}
+            </span>
+          )}
           <button
             type="button"
             onClick={() => void handleRefresh()}
