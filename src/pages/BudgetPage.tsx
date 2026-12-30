@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Wallet, Save } from 'lucide-react';
+import { Wallet, Save, Loader2 } from 'lucide-react';
 import {
   ResponsiveContainer,
   BarChart,
@@ -17,7 +17,7 @@ interface BudgetPageProps {
   activeCycleVariety?: string;
   totalBudget: number;
   tasks: FarmTask[];
-  onUpdateBudget: (newBudget: number) => void;
+  onUpdateBudget: (newBudget: number) => Promise<void> | void;
 }
 
 export function BudgetPage({
@@ -28,6 +28,7 @@ export function BudgetPage({
   onUpdateBudget,
 }: BudgetPageProps) {
   const [budgetInput, setBudgetInput] = useState(String(totalBudget));
+  const [savingBudget, setSavingBudget] = useState(false);
 
   useEffect(() => {
     setBudgetInput(String(totalBudget));
@@ -45,11 +46,17 @@ export function BudgetPage({
     aktual: t.actual_cost ?? 0,
   }));
 
-  const handleSave = (e: FormEvent) => {
+  const handleSave = async (e: FormEvent) => {
     e.preventDefault();
+    if (savingBudget) return;
     const val = Number(budgetInput);
     if (!Number.isNaN(val) && val >= 0) {
-      onUpdateBudget(val);
+      setSavingBudget(true);
+      try {
+        await onUpdateBudget(val);
+      } finally {
+        setSavingBudget(false);
+      }
     }
   };
 
@@ -76,10 +83,11 @@ export function BudgetPage({
           />
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 h-9 px-3.5 bg-[#16a34a] text-white text-xs font-medium rounded-lg hover:bg-[#15803d]"
+            disabled={savingBudget}
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 bg-[#16a34a] text-white text-xs font-medium rounded-lg hover:bg-[#15803d] transition-colors disabled:opacity-60"
           >
-            <Save className="w-3.5 h-3.5" />
-            <span>Simpan Anggaran</span>
+            {savingBudget ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+            <span>{savingBudget ? 'Menyimpan...' : 'Simpan Anggaran'}</span>
           </button>
         </form>
       </div>

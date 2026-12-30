@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { CalendarDays, CheckCircle2, Clock, Plus, Sprout } from 'lucide-react';
+import { CalendarDays, CheckCircle2, Clock, Plus, Sprout, Loader2 } from 'lucide-react';
 import type {
   CropCycle,
   Farm,
@@ -18,7 +18,7 @@ interface SchedulePageProps {
     generateInitialTasks: boolean
   ) => Promise<void> | void;
   onUpdateCycleStage: (cycleId: string, stage: GrowthStage) => Promise<void> | void;
-  onAddTask: (task: Omit<FarmTask, 'id'>) => void;
+  onAddTask: (task: Omit<FarmTask, 'id'>) => Promise<void> | void;
   onUpdateTaskStatus: (taskId: string, status: TaskStatus) => void;
 }
 
@@ -95,6 +95,7 @@ export function SchedulePage({
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [cost, setCost] = useState('350000');
   const [taskType, setTaskType] = useState<FarmTask['task_type']>('pemeliharaan');
+  const [addingTask, setAddingTask] = useState(false);
 
   const currentStageIndex = GROWTH_STAGES.findIndex(
     (s) => s.key === activeCycle?.current_growth_stage
@@ -130,20 +131,25 @@ export function SchedulePage({
     }
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !activeCycle) return;
-    onAddTask({
-      crop_cycle_id: activeCycle.id,
-      title: title.trim(),
-      description: 'Kegiatan ditambahkan manual oleh petani.',
-      task_type: taskType,
-      scheduled_date: date,
-      estimated_cost: Math.max(0, Number(cost) || 0),
-      actual_cost: null,
-      status: 'pending',
-    });
-    setTitle('');
+    if (!title.trim() || !activeCycle || addingTask) return;
+    setAddingTask(true);
+    try {
+      await onAddTask({
+        crop_cycle_id: activeCycle.id,
+        title: title.trim(),
+        description: 'Kegiatan ditambahkan manual oleh petani.',
+        task_type: taskType,
+        scheduled_date: date,
+        estimated_cost: Math.max(0, Number(cost) || 0),
+        actual_cost: null,
+        status: 'pending',
+      });
+      setTitle('');
+    } finally {
+      setAddingTask(false);
+    }
   };
 
   return (
@@ -422,11 +428,11 @@ export function SchedulePage({
 
           <button
             type="submit"
-            disabled={!activeCycle}
+            disabled={!activeCycle || addingTask}
             className="w-full inline-flex items-center justify-center gap-2 h-10 bg-[#16a34a] text-white text-sm font-medium rounded-lg hover:bg-[#15803d] transition-colors disabled:opacity-60"
           >
-            <Plus className="w-4 h-4" />
-            <span>Tambah ke Jadwal</span>
+            {addingTask ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+            <span>{addingTask ? 'Menambahkan...' : 'Tambah ke Jadwal'}</span>
           </button>
         </form>
 

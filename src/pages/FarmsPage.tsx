@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import { MapPin, Plus, Trash2, Ruler, X, AlertTriangle } from 'lucide-react';
+import { MapPin, Plus, Trash2, Ruler, X, AlertTriangle, Loader2 } from 'lucide-react';
 import type { Farm } from '../types/agrovana';
 
 interface FarmsPageProps {
   farms: Farm[];
-  onAddFarm: (farm: Omit<Farm, 'id'>) => void;
+  onAddFarm: (farm: Omit<Farm, 'id'>) => Promise<void> | void;
   onDeleteFarm: (id: string) => Promise<void>;
 }
 
@@ -16,6 +16,7 @@ export function FarmsPage({ farms, onAddFarm, onDeleteFarm }: FarmsPageProps) {
   const [longitude, setLongitude] = useState('107.3376');
   const [soilNotes, setSoilNotes] = useState('');
   const [farmToDelete, setFarmToDelete] = useState<Farm | null>(null);
+  const [isAdding, setIsAdding] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
 
@@ -37,8 +38,9 @@ export function FarmsPage({ farms, onAddFarm, onDeleteFarm }: FarmsPageProps) {
 
   const parseDecimal = (val: string) => Number(val.trim().replace(',', '.'));
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (isAdding) return;
     const parsedArea = parseDecimal(area);
     const parsedLat = parseDecimal(latitude);
     const parsedLng = parseDecimal(longitude);
@@ -51,19 +53,24 @@ export function FarmsPage({ farms, onAddFarm, onDeleteFarm }: FarmsPageProps) {
       return;
     }
 
-    onAddFarm({
-      name: name.trim(),
-      location_name: locationName.trim(),
-      area_hectares: parsedArea,
-      latitude: Number.isFinite(parsedLat) ? parsedLat : -6.3227,
-      longitude: Number.isFinite(parsedLng) ? parsedLng : 107.3376,
-      soil_notes: soilNotes.trim() || 'Belum ada catatan kondisi tanah.',
-    });
+    setIsAdding(true);
+    try {
+      await onAddFarm({
+        name: name.trim(),
+        location_name: locationName.trim(),
+        area_hectares: parsedArea,
+        latitude: Number.isFinite(parsedLat) ? parsedLat : -6.3227,
+        longitude: Number.isFinite(parsedLng) ? parsedLng : 107.3376,
+        soil_notes: soilNotes.trim() || 'Belum ada catatan kondisi tanah.',
+      });
 
-    setName('');
-    setLocationName('');
-    setArea('0.5');
-    setSoilNotes('');
+      setName('');
+      setLocationName('');
+      setArea('0.5');
+      setSoilNotes('');
+    } finally {
+      setIsAdding(false);
+    }
   };
 
   return (
@@ -161,10 +168,11 @@ export function FarmsPage({ farms, onAddFarm, onDeleteFarm }: FarmsPageProps) {
 
           <button
             type="submit"
-            className="w-full inline-flex items-center justify-center gap-2 h-10 bg-[#16a34a] text-white text-sm font-medium rounded-lg hover:bg-[#15803d] transition-colors"
+            disabled={isAdding}
+            className="w-full inline-flex items-center justify-center gap-2 h-10 bg-[#16a34a] text-white text-sm font-medium rounded-lg hover:bg-[#15803d] transition-colors disabled:opacity-60"
           >
-            <Plus className="w-4 h-4" />
-            <span>Simpan Lahan</span>
+            {isAdding ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+            <span>{isAdding ? 'Menyimpan...' : 'Simpan Lahan'}</span>
           </button>
         </form>
 
@@ -213,7 +221,7 @@ export function FarmsPage({ farms, onAddFarm, onDeleteFarm }: FarmsPageProps) {
 
       {farmToDelete && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 animate-fade-in"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget && !isDeleting) {
               setFarmToDelete(null);
@@ -225,7 +233,7 @@ export function FarmsPage({ farms, onAddFarm, onDeleteFarm }: FarmsPageProps) {
             aria-modal="true"
             aria-labelledby="delete-farm-title"
             aria-describedby="delete-farm-description"
-            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl animate-scale-in"
           >
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-start gap-3">

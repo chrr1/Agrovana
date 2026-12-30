@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Bot,
   Send,
@@ -8,6 +8,7 @@ import {
   ArrowRight,
   ShieldAlert,
   Sparkles,
+  Loader2,
 } from 'lucide-react';
 import type { PlanProposal, ToolCallLog } from '../types/agrovana';
 import { formatRupiah } from '../data/mockData';
@@ -41,6 +42,8 @@ export function AssistantPage({
   const [prompt, setPrompt] = useState('');
   const [approvalNotes, setApprovalNotes] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [decisionLoading, setDecisionLoading] = useState<'approve' | 'reject' | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const storageKey = `agrovana_chat_${isDemo ? 'demo' : activeFarmName || 'user'}`;
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
     try {
@@ -86,11 +89,11 @@ export function AssistantPage({
     } catch {
       // Ignore storage errors
     }
-  }, [messages, storageKey]);
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, storageKey, isSending]);
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    const trimmed = prompt.trim();
+  const sendPrompt = async (text: string) => {
+    const trimmed = text.trim();
     if (!trimmed || isSending) return;
     const now = new Date().toLocaleTimeString('id-ID', {
       hour: '2-digit',
@@ -123,6 +126,25 @@ export function AssistantPage({
       setMessages((prev) => [...prev, replyMsg]);
     } finally {
       setIsSending(false);
+    }
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    await sendPrompt(prompt);
+  };
+
+  const handleDecision = async (action: 'approve' | 'reject') => {
+    if (decisionLoading) return;
+    setDecisionLoading(action);
+    try {
+      if (action === 'approve') {
+        await onApproveProposal(approvalNotes);
+      } else {
+        await onRejectProposal(approvalNotes);
+      }
+    } finally {
+      setDecisionLoading(null);
     }
   };
 
@@ -160,7 +182,7 @@ export function AssistantPage({
               {messages.map((msg) => (
                 <div
                   key={msg.id}
-                  className={`flex flex-col ${
+                  className={`flex flex-col animate-fade-in-up ${
                     msg.role === 'user' ? 'items-end' : 'items-start'
                   }`}
                 >
@@ -176,11 +198,38 @@ export function AssistantPage({
                   <span className="text-[10px] text-[#8395ac] mt-1">{msg.timestamp}</span>
                 </div>
               ))}
+
+              {isSending && (
+                <div className="flex flex-col items-start animate-fade-in">
+                  <div className="rounded-xl px-3.5 py-2.5 bg-white border border-[#bbf7d0] text-xs text-[#16a34a] inline-flex items-center gap-2">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Agrovana sedang menganalisis lahan, cuaca &amp; anggaran...</span>
+                  </div>
+                </div>
+              )}
+              <div ref={messagesEndRef} />
+            </div>
+
+            <div className="px-3 pt-2 pb-1.5 border-t border-[#e0e8f0] bg-white flex flex-wrap gap-1.5">
+              {[
+                'Buatkan jadwal lengkap dengan anggaran 5 juta dari awal sampai panen',
+                'Evaluasi jadwal terhadap prakiraan hujan minggu ini',
+              ].map((quick) => (
+                <button
+                  key={quick}
+                  type="button"
+                  disabled={isSending}
+                  onClick={() => void sendPrompt(quick)}
+                  className="text-[11px] px-2.5 py-1 rounded-full bg-[#f8fafc] border border-[#cfdbe7] text-[#586c85] hover:border-[#16a34a] hover:text-[#16a34a] transition-colors disabled:opacity-50"
+                >
+                  {quick}
+                </button>
+              ))}
             </div>
 
             <form
               onSubmit={handleSubmit}
-              className="p-3 border-t border-[#e0e8f0] flex items-center gap-2 bg-white rounded-b-xl"
+              className="p-3 pt-1.5 flex items-center gap-2 bg-white rounded-b-xl"
             >
               <input
                 type="text"
@@ -381,19 +430,33 @@ export function AssistantPage({
               <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
-                  onClick={() => onRejectProposal(approvalNotes)}
-                  className="h-10 inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-red-50 text-red-600 text-xs font-semibold hover:bg-red-100 transition-colors"
+                  disabled={decisionLoading !== null}
+                  onClick={() => void handleDecision('reject')}
+                  className="h-10 inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-red-50 text-red-600 text-xs font-semibold hover:bg-red-100 transition-colors disabled:opacity-60"
                 >
-                  <XCircle className="w-4 h-4" />
-                  <span>Tolak Usulan</span>
+                  {decisionLoading === 'reject' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <XCircle className="w-4 h-4" />
+                  )}
+                  <span>{decisionLoading === 'reject' ? 'Menolak...' : 'Tolak Usulan'}</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => onApproveProposal(approvalNotes)}
-                  className="h-10 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#16a34a] text-white text-xs font-semibold hover:bg-[#15803d] transition-colors shadow-xs"
+                  disabled={decisionLoading !== null}
+                  onClick={() => void handleDecision('approve')}
+                  className="h-10 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#16a34a] text-white text-xs font-semibold hover:bg-[#15803d] transition-colors shadow-xs disabled:opacity-60"
                 >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Setujui & Simpan Jadwal</span>
+                  {decisionLoading === 'approve' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4" />
+                  )}
+                  <span>
+                    {decisionLoading === 'approve'
+                      ? 'Menyimpan...'
+                      : 'Setujui & Simpan Jadwal'}
+                  </span>
                 </button>
               </div>
             </div>
