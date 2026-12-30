@@ -47,6 +47,7 @@ import {
   updateCropCycleStageApi,
   updateScheduleTaskStatusApi,
 } from './lib/api';
+import { runLocalAgentFallback } from './lib/localAgentFallback';
 
 type ViewMode = 'auth' | 'preview' | 'app';
 
@@ -645,16 +646,32 @@ export default function App() {
         setProposal(response.proposal);
       }
       return response.reply;
-    } catch {
-      const fallbackLog: ToolCallLog = {
-        id: `tc-${Date.now()}`,
-        toolName: 'evaluate_schedule',
-        status: 'completed',
-        summary: `Evaluasi lokal untuk instruksi: "${promptText.slice(0, 60)}"`,
-        durationMs: 180,
-      };
-      setToolLogs((prev) => [...prev, fallbackLog]);
-      return 'Evaluasi selesai dijalankan. Silakan tinjau perbandingan jadwal dan berikan persetujuan Anda pada panel Proposal Comparison.';
+    } catch (err) {
+      const apiErrMsg = err instanceof Error ? err.message : String(err);
+      const fallback = runLocalAgentFallback({
+        prompt: promptText,
+        activeFarm,
+        activeCycle,
+        tasks: activeCycle
+          ? tasks.filter((t) => t.crop_cycle_id === activeCycle.id)
+          : [],
+        totalBudget,
+        weather,
+      });
+      setToolLogs([
+        {
+          id: `tc-api-err-${Date.now()}`,
+          toolName: 'api_agent_chat',
+          status: 'failed',
+          summary: `Fallback lokal aktif (${apiErrMsg})`,
+          durationMs: 1,
+        },
+        ...fallback.toolLogs,
+      ]);
+      if (fallback.proposal) {
+        setProposal(fallback.proposal);
+      }
+      return fallback.reply;
     }
   };
 
@@ -668,18 +685,55 @@ export default function App() {
         isDemo: user.isDemo,
       });
     } catch {
-      // Fallback to local/Supabase state update when running Vite without Vercel API server
+      // Fallback to direct Supabase persistence when running Vite without Vercel API server
     }
 
     if (proposal.proposalType === 'initial_plan') {
-      const targetCycle = proposal.newCycle;
-      if (targetCycle) {
-        const activeCycleObj: CropCycle = { ...targetCycle, status: 'active' };
+      let persistedCycleId = proposal.newCycle?.id || '';
+      let activeCycleObj: CropCycle | null = proposal.newCycle
+        ? { ...proposal.newCycle, status: 'active' }
+        : null;
+
+      // Persist directly to Supabase if /api/* was unavailable and user is logged in
+      if (!apiResult && !user.isDemo && supabase && activeCycleObj) {
+        const existingCycle = cycles.find((c) => c.id === activeCycleObj?.id);
+        if (!existingCycle) {
+          const { id: _tempId, ...cyclePayload } = activeCycleObj;
+          const { data: insertedCycle } = await supabase
+            .from('crop_cycles')
+            .insert(cyclePayload)
+            .select('*')
+            .single();
+          if (insertedCycle) {
+            activeCycleObj = insertedCycle as CropCycle;
+            persistedCycleId = activeCycleObj.id;
+          }
+        } else {
+          persistedCycleId = existingCycle.id;
+          await supabase
+            .from('crop_cycles')
+            .update({ status: 'active' })
+            .eq('id', persistedCycleId);
+        }
+
+        if (typeof proposal.newBudget === 'number' && persistedCycleId) {
+          await supabase.from('farm_budgets').upsert(
+            {
+              crop_cycle_id: persistedCycleId,
+              total_budget: proposal.newBudget,
+              currency: 'IDR',
+            },
+            { onConflict: 'crop_cycle_id' }
+          );
+        }
+      }
+
+      if (activeCycleObj) {
         setCycles((prev) => {
-          const exists = prev.some((c) => c.id === activeCycleObj.id);
+          const exists = prev.some((c) => c.id === activeCycleObj!.id);
           return exists
-            ? prev.map((c) => (c.id === activeCycleObj.id ? activeCycleObj : c))
-            : [activeCycleObj, ...prev];
+            ? prev.map((c) => (c.id === activeCycleObj!.id ? activeCycleObj! : c))
+            : [activeCycleObj!, ...prev];
         });
       }
 
@@ -687,18 +741,48 @@ export default function App() {
         setTotalBudget(proposal.newBudget);
       }
 
-      const tasksToAdd: FarmTask[] =
-        apiResult?.createdTasks && apiResult.createdTasks.length > 0
-          ? apiResult.createdTasks
-          : (proposal.newTasks || []).map((t, idx) => ({
-              ...t,
-              id: `task-${Date.now()}-${idx}`,
-            }));
+      let tasksToAdd: FarmTask[] = [];
+      if (apiResult?.createdTasks && apiResult.createdTasks.length > 0) {
+        tasksToAdd = apiResult.createdTasks;
+      } else if (!apiResult && !user.isDemo && supabase && persistedCycleId && proposal.newTasks?.length) {
+        const payload = proposal.newTasks.map((t) => ({
+          ...t,
+          crop_cycle_id: persistedCycleId,
+        }));
+        const { data: insertedTasks } = await supabase
+          .from('farm_tasks')
+          .insert(payload)
+          .select('*');
+        if (insertedTasks) {
+          tasksToAdd = insertedTasks as FarmTask[];
+        }
+      }
+
+      if (tasksToAdd.length === 0) {
+        tasksToAdd = (proposal.newTasks || []).map((t, idx) => ({
+          ...t,
+          crop_cycle_id: persistedCycleId || t.crop_cycle_id,
+          id: `task-${Date.now()}-${idx}`,
+        }));
+      }
 
       if (tasksToAdd.length > 0) {
         setTasks((prev) => [...prev, ...tasksToAdd]);
       }
     } else {
+      if (!apiResult && !user.isDemo && supabase) {
+        for (const change of proposal.changes) {
+          await supabase
+            .from('farm_tasks')
+            .update({
+              scheduled_date: change.newDate,
+              estimated_cost: change.newCost,
+              status: 'rescheduled',
+            })
+            .eq('id', change.taskId);
+        }
+      }
+
       setTasks((prev) =>
         prev.map((task) => {
           const change = proposal.changes.find((c) => c.taskId === task.id);

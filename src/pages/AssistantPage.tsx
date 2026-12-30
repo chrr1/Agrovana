@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   Bot,
   Send,
@@ -41,8 +41,19 @@ export function AssistantPage({
   const [prompt, setPrompt] = useState('');
   const [approvalNotes, setApprovalNotes] = useState('');
   const [isSending, setIsSending] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>(() =>
-    isDemo
+  const storageKey = `agrovana_chat_${isDemo ? 'demo' : activeFarmName || 'user'}`;
+  const [messages, setMessages] = useState<ChatMessage[]>(() => {
+    try {
+      const saved = sessionStorage.getItem(storageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved) as ChatMessage[];
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    return isDemo
       ? [
           {
             id: 'm-1',
@@ -66,8 +77,16 @@ export function AssistantPage({
             } Kirim instruksi untuk mengevaluasi jadwal budidaya terhadap prakiraan cuaca dan batas anggaran Anda.`,
             timestamp: 'Sekarang',
           },
-        ]
-  );
+        ];
+  });
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify(messages));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [messages, storageKey]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
