@@ -14,6 +14,8 @@ import schedulesIndexHandler from './_routes/schedules/index.js';
 import schedulesIdHandler from './_routes/schedules/byId.js';
 import budgetsIndexHandler from './_routes/budgets/index.js';
 import budgetsIdHandler from './_routes/budgets/byCycleId.js';
+import phaseSuggestionsHandler from './_routes/phase-suggestions/index.js';
+import phaseSuggestionDecisionHandler from './_routes/phase-suggestions/decision.js';
 
 function getPathSegments(req: VercelRequest): string[] {
   const urlPath = (req.url || '').split('?')[0];
@@ -25,6 +27,14 @@ function getPathSegments(req: VercelRequest): string[] {
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const segments = getPathSegments(req);
   const [first, second, third, fourth] = segments;
+
+  if (first === 'phase-suggestions' && segments.length === 1) {
+    return phaseSuggestionsHandler(req, res);
+  }
+  if (first === 'phase-suggestions' && second && third === 'decision' && segments.length === 3) {
+    req.query = { ...req.query, id: second };
+    return phaseSuggestionDecisionHandler(req, res);
+  }
 
   if (first === 'agent') {
     if (second === 'chat' && segments.length === 2) {

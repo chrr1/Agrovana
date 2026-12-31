@@ -20,6 +20,70 @@ export interface AgentChatResponse {
   warning?: string;
 }
 
+export interface PhaseSuggestion {
+  id: string;
+  growth_stage: string;
+  suggestion_data: { title: string; description: string; task_type: FarmTask['task_type']; scheduled_date: string; estimated_cost: number; reasoning: string; source?: string };
+  status: 'pending' | 'approved' | 'rejected';
+}
+
+async function createLocalPhaseSuggestion(cropCycleId: string, growthStage: string): Promise<PhaseSuggestion[]> {
+  void cropCycleId;
+  void growthStage;
+  throw new Error('Backend AI tidak ditemukan. Restart server development agar endpoint Gemini aktif.');
+}
+
+export async function requestPhaseSuggestionApi(cropCycleId: string, growthStage: string, isDemo: boolean, demoContext?: { cycle: CropCycle; farm: Pick<Farm, 'id' | 'area_hectares' | 'soil_notes'> }): Promise<PhaseSuggestion[]> {
+  const headers = await buildAuthHeaders(isDemo);
+  const res = await fetch('/api/phase-suggestions', { method: 'POST', headers, body: JSON.stringify({ cropCycleId, growthStage, ...(demoContext ? { demoContext } : {}) }) });
+  if (res.status === 404 && !isDemo) return createLocalPhaseSuggestion(cropCycleId, growthStage);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data.suggestions as PhaseSuggestion[];
+}
+
+export async function decidePhaseSuggestionApi(id: string, decision: 'approved' | 'rejected', isDemo: boolean): Promise<{ suggestion: PhaseSuggestion; task: FarmTask | null }> {
+  if (import.meta.env.DEV && !isDemo) return decidePhaseSuggestionDirectly(id, decision);
+  const headers = await buildAuthHeaders(isDemo);
+  const res = await fetch(`/api/phase-suggestions/${encodeURIComponent(id)}/decision`, { method: 'POST', headers, body: JSON.stringify({ decision }) });
+  if (res.status === 404 && !isDemo) {
+    if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
+    const { data: suggestion, error } = await supabase.from('phase_suggestions').select('*').eq('id', id).single();
+    if (error || !suggestion) throw new Error(error?.message || 'Saran tidak ditemukan.');
+    if (suggestion.status !== 'pending') throw new Error('Saran ini sudah diputuskan.');
+    let task: FarmTask | null = null;
+    if (decision === 'approved') {
+      const item = suggestion.suggestion_data as PhaseSuggestion['suggestion_data'];
+      const { data: created, error: taskError } = await supabase.from('farm_tasks').insert({ crop_cycle_id: suggestion.crop_cycle_id, title: item.title, description: item.description, task_type: item.task_type, scheduled_date: item.scheduled_date, estimated_cost: item.estimated_cost, actual_cost: null, status: 'pending' }).select('*').single();
+      if (taskError) throw new Error(taskError.message);
+      task = created as FarmTask;
+    }
+    const { data: updated, error: updateError } = await supabase.from('phase_suggestions').update({ status: decision, decided_at: new Date().toISOString() }).eq('id', id).eq('status', 'pending').select('*').single();
+    if (updateError) throw new Error(updateError.message);
+    return { suggestion: updated as PhaseSuggestion, task };
+  }
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data as { suggestion: PhaseSuggestion; task: FarmTask | null };
+}
+
+async function decidePhaseSuggestionDirectly(id: string, decision: 'approved' | 'rejected'): Promise<{ suggestion: PhaseSuggestion; task: FarmTask | null }> {
+  if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
+  const { data: suggestion, error } = await supabase.from('phase_suggestions').select('*').eq('id', id).single();
+  if (error || !suggestion) throw new Error(error?.message || 'Saran tidak ditemukan.');
+  if (suggestion.status !== 'pending') throw new Error('Saran ini sudah diputuskan.');
+  let task: FarmTask | null = null;
+  if (decision === 'approved') {
+    const item = suggestion.suggestion_data as PhaseSuggestion['suggestion_data'];
+    const { data: created, error: taskError } = await supabase.from('farm_tasks').insert({ crop_cycle_id: suggestion.crop_cycle_id, title: item.title, description: item.description, task_type: item.task_type, scheduled_date: item.scheduled_date, estimated_cost: item.estimated_cost, actual_cost: null, status: 'pending' }).select('*').single();
+    if (taskError) throw new Error(taskError.message);
+    task = created as FarmTask;
+  }
+  const { data: updated, error: updateError } = await supabase.from('phase_suggestions').update({ status: decision, decided_at: new Date().toISOString() }).eq('id', id).eq('status', 'pending').select('*').single();
+  if (updateError) throw new Error(updateError.message);
+  return { suggestion: updated as PhaseSuggestion, task };
+}
+
 async function buildAuthHeaders(isDemo: boolean): Promise<Record<string, string>> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -98,6 +162,12 @@ export async function updateCropCycleStageApi(
   current_growth_stage: CropCycle['current_growth_stage'],
   isDemo: boolean
 ): Promise<void> {
+  if (import.meta.env.DEV && !isDemo) {
+    if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
+    const { error } = await supabase.from('crop_cycles').update({ current_growth_stage }).eq('id', cycleId);
+    if (error) throw new Error(error.message);
+    return;
+  }
   const headers = await buildAuthHeaders(isDemo);
   const res = await fetch(`/api/crop-cycles/${encodeURIComponent(cycleId)}`, {
     method: 'PATCH',

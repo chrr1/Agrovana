@@ -966,6 +966,8 @@ export default function App() {
               onUpdateCycleStage={handleUpdateCycleStage}
               onAddTask={handleAddTask}
               onUpdateTaskStatus={handleUpdateTaskStatus}
+              isDemo={user.isDemo}
+              onSuggestionTaskCreated={(task) => setTasks((prev) => [...prev, task])}
             />
           )}
           {activePage === 'weather' && (
