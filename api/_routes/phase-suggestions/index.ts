@@ -6,7 +6,17 @@ import { getSupabaseAdmin } from '../../_lib/supabase.js';
 import { sendError, sendJson } from '../../_lib/validation.js';
 
 const stages = ['persiapan_lahan', 'persemaian', 'penanaman', 'vegetatif', 'reproduktif', 'pematangan', 'panen'];
+const validTaskTypes = new Set(['persiapan_lahan', 'persemaian', 'penanaman', 'pemupukan', 'pengairan', 'pemeliharaan', 'panen', 'lainnya']);
 const stageNames: Record<string, string> = { persiapan_lahan: 'Persiapan Lahan', persemaian: 'Persemaian', penanaman: 'Penanaman', vegetatif: 'Vegetatif', reproduktif: 'Reproduktif', pematangan: 'Pematangan', panen: 'Panen' };
+
+function normalizeTaskType(rawType: unknown, growthStage: string, title: string): string {
+  if (typeof rawType === 'string' && validTaskTypes.has(rawType)) return rawType;
+  const lower = title.toLowerCase();
+  if (lower.includes('pupuk') || lower.includes('urea') || lower.includes('npk')) return 'pemupukan';
+  if (lower.includes('air') || lower.includes('irigasi') || lower.includes('drainase') || lower.includes('genang') || lower.includes('kering')) return 'pengairan';
+  if (validTaskTypes.has(growthStage)) return growthStage;
+  return 'pemeliharaan';
+}
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return sendError(res, 405, 'Method not allowed');
@@ -48,13 +58,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   let suggestions: SuggestionData[];
   try {
     const ai = new GoogleGenAI({ apiKey });
-    const prompt = `Buat 4 alternatif kegiatan yang BERBEDA (jenis pekerjaan/metode) untuk fase ${stageNames[growthStage]}. Jangan mengulang satu saran dengan judul lain. Konteks: ${JSON.stringify(context)}. Rujukan teknis Kementan: persemaian menekankan media bersih/gembur dan pengelolaan kelembapan; panduan SRI menyebut pengaturan air sesuai fase (awal tanam 2-5 cm, vegetatif basah-kering berselang, fase generatif digenangi kembali, dan pengeringan menjelang panen); pemupukan perlu tepat jenis/dosis/waktu/cara/sasaran dan mengikuti kondisi lahan. Referensi: https://repository.pertanian.go.id/server/api/core/bitstreams/66d729ac-1386-437e-b472-bc64d8a81084/content ; https://ppid.pertanian.go.id/doc/64/panduan-teknologi-budidaya-padi-sri.pdf ; https://sulbar.brmp.pertanian.go.id/berita/pendampingan-teknis-pemupukan-padi-brmp-kawal-tahap-krusial-budidaya ; https://www.pertanian.go.id/. Jangan memberi dosis pupuk/pestisida tanpa data uji/rekomendasi setempat. Estimasi biaya total untuk luas ${farm.area_hectares} ha, tanggal YYYY-MM-DD sesuai fase/tanggal tanam. Kembalikan JSON array 4 objek, tiap objek berisi title, description, task_type, scheduled_date, estimated_cost (angka Rupiah), reasoning. Sebut asumsi dan sarankan verifikasi harga lokal.`;
+    const prompt = `Buat 4 alternatif kegiatan yang BERBEDA (jenis pekerjaan/metode) untuk fase ${stageNames[growthStage]}. Jangan mengulang satu saran dengan judul lain. Konteks: ${JSON.stringify(context)}. Rujukan teknis Kementan: persemaian menekankan media bersih/gembur dan pengelolaan kelembapan; panduan SRI menyebut pengaturan air sesuai fase (awal tanam 2-5 cm, vegetatif basah-kering berselang, fase generatif digenangi kembali, dan pengeringan menjelang panen); pemupukan perlu tepat jenis/dosis/waktu/cara/sasaran dan mengikuti kondisi lahan. Referensi: https://repository.pertanian.go.id/server/api/core/bitstreams/66d729ac-1386-437e-b472-bc64d8a81084/content ; https://ppid.pertanian.go.id/doc/64/panduan-teknologi-budidaya-padi-sri.pdf ; https://sulbar.brmp.pertanian.go.id/berita/pendampingan-teknis-pemupukan-padi-brmp-kawal-tahap-krusial-budidaya ; https://www.pertanian.go.id/. Jangan memberi dosis pupuk/pestisida tanpa data uji/rekomendasi setempat. Estimasi biaya total untuk luas ${farm.area_hectares} ha, tanggal YYYY-MM-DD sesuai fase/tanggal tanam. Kembalikan JSON array 4 objek, tiap objek berisi title, description, task_type (pilih satu dari: persiapan_lahan, persemaian, penanaman, pemupukan, pengairan, pemeliharaan, panen, lainnya), scheduled_date, estimated_cost (angka Rupiah), reasoning. Sebut asumsi dan sarankan verifikasi harga lokal.`;
     const result = await ai.models.generateContent({ model: process.env.GEMINI_MODEL || 'gemini-3-flash-preview', contents: prompt, config: { responseMimeType: 'application/json', temperature: 0.35 } });
     suggestions = JSON.parse(result.text || '') as SuggestionData[];
   } catch (error) {
     return sendError(res, 502, 'Gemini gagal menghasilkan saran. Periksa konfigurasi model/kunci dan coba lagi.', error instanceof Error ? error.message : String(error));
   }
-  suggestions = suggestions.filter((s) => s && typeof s.title === 'string' && typeof s.description === 'string' && Number.isFinite(s.estimated_cost) && s.estimated_cost >= 0 && /^\d{4}-\d{2}-\d{2}$/.test(s.scheduled_date)).map((s) => ({ ...s, task_type: growthStage })).slice(0, 5);
+  suggestions = suggestions.filter((s) => s && typeof s.title === 'string' && typeof s.description === 'string' && Number.isFinite(s.estimated_cost) && s.estimated_cost >= 0 && /^\d{4}-\d{2}-\d{2}$/.test(s.scheduled_date)).map((s) => ({ ...s, task_type: normalizeTaskType(s.task_type, growthStage, s.title) })).slice(0, 5);
   if (suggestions.length < 2) return sendError(res, 502, 'AI perlu menghasilkan minimal dua saran valid.');
   if (auth.isDemo) return sendJson(res, 200, { suggestions: suggestions.map((suggestion, index) => ({ id: `demo-gemini-${Date.now()}-${index}`, growth_stage: growthStage, suggestion_data: { ...suggestion, source: 'gemini' }, status: 'pending' })), cached: false, source: 'gemini' });
   const rows = suggestions.map((suggestion, index) => ({ crop_cycle_id: cropCycleId, farm_id: farm.id, growth_stage: growthStage, context_key: `${suggestionKeyPrefix}${index}`, suggestion_data: { ...suggestion, source: 'gemini' }, status: 'pending' }));

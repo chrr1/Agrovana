@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { CalendarDays, CheckCircle2, Clock, Plus, Sprout, Loader2, Sparkles, X } from 'lucide-react';
 import type {
   CropCycle,
@@ -102,8 +102,17 @@ export function SchedulePage({
   const [taskType, setTaskType] = useState<FarmTask['task_type']>('pemeliharaan');
   const [addingTask, setAddingTask] = useState(false);
   const [suggestions, setSuggestions] = useState<PhaseSuggestion[]>([]);
+  const [suggestionStage, setSuggestionStage] = useState<GrowthStage>(
+    activeCycle?.current_growth_stage || 'persiapan_lahan'
+  );
   const [suggestionLoading, setSuggestionLoading] = useState(false);
   const [suggestionError, setSuggestionError] = useState('');
+
+  useEffect(() => {
+    setSuggestionStage(activeCycle?.current_growth_stage || 'persiapan_lahan');
+    setSuggestions([]);
+    setSuggestionError('');
+  }, [activeCycle?.id, activeCycle?.current_growth_stage]);
 
   const currentStageIndex = GROWTH_STAGES.findIndex(
     (s) => s.key === activeCycle?.current_growth_stage
@@ -408,10 +417,15 @@ export function SchedulePage({
             <p className="text-xs text-[#64758c] mt-1">Estimasi memakai kondisi tanaman, catatan lahan, dan luas lahan. Saran tersimpan dan dapat diputuskan sekali.</p>
           </div>
           <div className="flex gap-2">
-            <select id="suggestion-stage" disabled={!activeCycle || suggestionLoading} defaultValue={activeCycle?.current_growth_stage || 'persiapan_lahan'} className="h-9 px-3 text-xs border border-[#cfdbe7] rounded-lg bg-white">
+            <select
+              value={suggestionStage}
+              onChange={(e) => setSuggestionStage(e.target.value as GrowthStage)}
+              disabled={!activeCycle || suggestionLoading}
+              className="h-9 px-3 text-xs border border-[#cfdbe7] rounded-lg bg-white disabled:opacity-60"
+            >
               {GROWTH_STAGES.map((stage) => <option key={stage.key} value={stage.key}>{stage.label}</option>)}
             </select>
-            <button type="button" disabled={!activeCycle || suggestionLoading} onClick={() => { const value = (document.getElementById('suggestion-stage') as HTMLSelectElement | null)?.value as GrowthStage | undefined; if (value) void requestSuggestion(value); }} className="h-9 px-3.5 bg-[#16a34a] text-white text-xs font-medium rounded-lg inline-flex items-center gap-1.5 disabled:opacity-60">
+            <button type="button" disabled={!activeCycle || suggestionLoading} onClick={() => void requestSuggestion(suggestionStage)} className="h-9 px-3.5 bg-[#16a34a] text-white text-xs font-medium rounded-lg inline-flex items-center gap-1.5 disabled:opacity-60">
               {suggestionLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}{suggestionLoading ? 'Memproses...' : 'Minta Saran'}
             </button>
           </div>

@@ -18,8 +18,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (row.status !== 'pending') return sendError(res, 409, 'Saran ini sudah diputuskan.');
   let task = null;
   if (decision === 'approved') {
+    const validTaskTypes = new Set(['persiapan_lahan', 'persemaian', 'penanaman', 'pemupukan', 'pengairan', 'pemeliharaan', 'panen', 'lainnya']);
     const data = row.suggestion_data as { title: string; description: string; task_type: string; scheduled_date: string; estimated_cost: number };
-    const { data: created, error: taskError } = await db.from('farm_tasks').insert({ crop_cycle_id: row.crop_cycle_id, title: data.title, description: data.description, task_type: data.task_type, scheduled_date: data.scheduled_date, estimated_cost: data.estimated_cost, actual_cost: null, status: 'pending' }).select('*').single();
+    const safeTaskType = validTaskTypes.has(data.task_type) ? data.task_type : 'pemeliharaan';
+    const { data: created, error: taskError } = await db.from('farm_tasks').insert({ crop_cycle_id: row.crop_cycle_id, title: data.title, description: data.description, task_type: safeTaskType, scheduled_date: data.scheduled_date, estimated_cost: data.estimated_cost, actual_cost: null, status: 'pending' }).select('*').single();
     if (taskError) return sendError(res, 500, 'Gagal membuat jadwal kegiatan.', taskError.message);
     task = created;
   }

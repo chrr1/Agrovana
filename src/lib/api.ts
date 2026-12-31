@@ -42,26 +42,22 @@ export async function requestPhaseSuggestionApi(cropCycleId: string, growthStage
   return data.suggestions as PhaseSuggestion[];
 }
 
+const VALID_TASK_TYPES = new Set<FarmTask['task_type']>([
+  'persiapan_lahan',
+  'persemaian',
+  'penanaman',
+  'pemupukan',
+  'pengairan',
+  'pemeliharaan',
+  'panen',
+  'lainnya',
+]);
+
 export async function decidePhaseSuggestionApi(id: string, decision: 'approved' | 'rejected', isDemo: boolean): Promise<{ suggestion: PhaseSuggestion; task: FarmTask | null }> {
   if (import.meta.env.DEV && !isDemo) return decidePhaseSuggestionDirectly(id, decision);
   const headers = await buildAuthHeaders(isDemo);
   const res = await fetch(`/api/phase-suggestions/${encodeURIComponent(id)}/decision`, { method: 'POST', headers, body: JSON.stringify({ decision }) });
-  if (res.status === 404 && !isDemo) {
-    if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
-    const { data: suggestion, error } = await supabase.from('phase_suggestions').select('*').eq('id', id).single();
-    if (error || !suggestion) throw new Error(error?.message || 'Saran tidak ditemukan.');
-    if (suggestion.status !== 'pending') throw new Error('Saran ini sudah diputuskan.');
-    let task: FarmTask | null = null;
-    if (decision === 'approved') {
-      const item = suggestion.suggestion_data as PhaseSuggestion['suggestion_data'];
-      const { data: created, error: taskError } = await supabase.from('farm_tasks').insert({ crop_cycle_id: suggestion.crop_cycle_id, title: item.title, description: item.description, task_type: item.task_type, scheduled_date: item.scheduled_date, estimated_cost: item.estimated_cost, actual_cost: null, status: 'pending' }).select('*').single();
-      if (taskError) throw new Error(taskError.message);
-      task = created as FarmTask;
-    }
-    const { data: updated, error: updateError } = await supabase.from('phase_suggestions').update({ status: decision, decided_at: new Date().toISOString() }).eq('id', id).eq('status', 'pending').select('*').single();
-    if (updateError) throw new Error(updateError.message);
-    return { suggestion: updated as PhaseSuggestion, task };
-  }
+  if (res.status === 404 && !isDemo) return decidePhaseSuggestionDirectly(id, decision);
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data as { suggestion: PhaseSuggestion; task: FarmTask | null };
@@ -75,7 +71,8 @@ async function decidePhaseSuggestionDirectly(id: string, decision: 'approved' | 
   let task: FarmTask | null = null;
   if (decision === 'approved') {
     const item = suggestion.suggestion_data as PhaseSuggestion['suggestion_data'];
-    const { data: created, error: taskError } = await supabase.from('farm_tasks').insert({ crop_cycle_id: suggestion.crop_cycle_id, title: item.title, description: item.description, task_type: item.task_type, scheduled_date: item.scheduled_date, estimated_cost: item.estimated_cost, actual_cost: null, status: 'pending' }).select('*').single();
+    const safeTaskType: FarmTask['task_type'] = VALID_TASK_TYPES.has(item.task_type) ? item.task_type : 'pemeliharaan';
+    const { data: created, error: taskError } = await supabase.from('farm_tasks').insert({ crop_cycle_id: suggestion.crop_cycle_id, title: item.title, description: item.description, task_type: safeTaskType, scheduled_date: item.scheduled_date, estimated_cost: item.estimated_cost, actual_cost: null, status: 'pending' }).select('*').single();
     if (taskError) throw new Error(taskError.message);
     task = created as FarmTask;
   }
