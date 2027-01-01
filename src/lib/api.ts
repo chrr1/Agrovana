@@ -153,6 +153,37 @@ export async function createScheduleTaskApi(
   return data.task;
 }
 
+export async function updateScheduleTaskApi(
+  taskId: string,
+  updates: Pick<FarmTask, 'title' | 'description' | 'task_type' | 'scheduled_date' | 'estimated_cost'>,
+  isDemo: boolean
+): Promise<FarmTask> {
+  const headers = await buildAuthHeaders(isDemo);
+  const res = await fetch(`/api/schedules/${encodeURIComponent(taskId)}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify(updates),
+  });
+  const data = await res.json().catch(() => ({})) as { task?: FarmTask; error?: string };
+  if (!res.ok || !data.task) throw new Error(data.error || `HTTP ${res.status}`);
+  return data.task;
+}
+
+export async function deleteScheduleTaskApi(
+  taskId: string,
+  isDemo: boolean
+): Promise<void> {
+  const headers = await buildAuthHeaders(isDemo);
+  const res = await fetch(`/api/schedules/${encodeURIComponent(taskId)}`, {
+    method: 'DELETE',
+    headers,
+  });
+  if (!res.ok) {
+    const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(errBody.error || `HTTP ${res.status}`);
+  }
+}
+
 export async function updateScheduleTaskStatusApi(
   taskId: string,
   status: TaskStatus,

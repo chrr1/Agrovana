@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { CalendarDays, CheckCircle2, Clock, Plus, Sprout, Loader2, Sparkles, X } from 'lucide-react';
+import { CalendarDays, CheckCircle2, Clock, Plus, Sprout, Loader2, Sparkles, X, Pencil, Trash2 } from 'lucide-react';
 import type {
   CropCycle,
   Farm,
@@ -22,6 +22,11 @@ interface SchedulePageProps {
   onUpdateCycle: (cycleId: string, updates: Pick<CropCycle, 'variety' | 'planting_date' | 'plant_condition_notes'>) => Promise<void> | void;
   onUpdateCycleStage: (cycleId: string, stage: GrowthStage) => Promise<void> | void;
   onAddTask: (task: Omit<FarmTask, 'id'>) => Promise<void> | void;
+  onUpdateTask: (
+    taskId: string,
+    updates: Pick<FarmTask, 'title' | 'description' | 'task_type' | 'scheduled_date' | 'estimated_cost'>
+  ) => Promise<void>;
+  onDeleteTask: (taskId: string) => Promise<void>;
   onUpdateTaskStatus: (
     taskId: string,
     status: TaskStatus,
@@ -86,6 +91,8 @@ export function SchedulePage({
   onUpdateCycle,
   onUpdateCycleStage,
   onAddTask,
+  onUpdateTask,
+  onDeleteTask,
   onUpdateTaskStatus,
   isDemo,
   onSuggestionTaskCreated,
@@ -111,6 +118,16 @@ export function SchedulePage({
   const [cost, setCost] = useState('350000');
   const [taskType, setTaskType] = useState<FarmTask['task_type']>('pemeliharaan');
   const [addingTask, setAddingTask] = useState(false);
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editDate, setEditDate] = useState('');
+  const [editCost, setEditCost] = useState('');
+  const [editTaskType, setEditTaskType] = useState<FarmTask['task_type']>('pemeliharaan');
+  const [savingTask, setSavingTask] = useState(false);
+  const [taskActionError, setTaskActionError] = useState('');
+  const [deleteTaskId, setDeleteTaskId] = useState<string | null>(null);
+  const [deletingTask, setDeletingTask] = useState(false);
   const [suggestions, setSuggestions] = useState<PlanProposal[]>([]);
   const [suggestionStage, setSuggestionStage] = useState<GrowthStage>(
     activeCycle?.current_growth_stage || 'persiapan_lahan'
@@ -234,6 +251,65 @@ export function SchedulePage({
       setTitle('');
     } finally {
       setAddingTask(false);
+    }
+  };
+
+  const openTaskEditor = (task: FarmTask) => {
+    setEditingTaskId(task.id);
+    setEditTitle(task.title);
+    setEditDescription(task.description);
+    setEditDate(task.scheduled_date);
+    setEditCost(String(task.estimated_cost));
+    setEditTaskType(task.task_type);
+    setTaskActionError('');
+    setDeleteTaskId(null);
+    setCompletionTaskId(null);
+  };
+
+  const handleSaveTask = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editingTaskId || savingTask) return;
+    const parsedCost = Number(editCost);
+    if (!editTitle.trim() || !editDate || !Number.isFinite(parsedCost) || parsedCost < 0) {
+      setTaskActionError('Nama, tanggal, dan estimasi biaya yang valid wajib diisi.');
+      return;
+    }
+    if (editTitle.trim().length > 160 || editDescription.trim().length > 500) {
+      setTaskActionError('Nama maksimal 160 karakter dan keterangan maksimal 500 karakter.');
+      return;
+    }
+
+    setSavingTask(true);
+    setTaskActionError('');
+    try {
+      await onUpdateTask(editingTaskId, {
+        title: editTitle.trim(),
+        description: editDescription.trim(),
+        task_type: editTaskType,
+        scheduled_date: editDate,
+        estimated_cost: parsedCost,
+      });
+      setEditingTaskId(null);
+    } catch (error) {
+      setTaskActionError(error instanceof Error ? error.message : 'Gagal memperbarui kegiatan.');
+    } finally {
+      setSavingTask(false);
+    }
+  };
+
+  const handleDeleteTask = async (taskId: string) => {
+    if (deletingTask) return;
+    setDeletingTask(true);
+    setTaskActionError('');
+    try {
+      await onDeleteTask(taskId);
+      setDeleteTaskId(null);
+      if (editingTaskId === taskId) setEditingTaskId(null);
+      if (completionTaskId === taskId) setCompletionTaskId(null);
+    } catch (error) {
+      setTaskActionError(error instanceof Error ? error.message : 'Gagal menghapus kegiatan.');
+    } finally {
+      setDeletingTask(false);
     }
   };
 
@@ -636,11 +712,14 @@ export function SchedulePage({
               cycleTasks.map((task) => {
                 const badge = STATUS_BADGE[task.status];
                 const isCompleting = completionTaskId === task.id;
+                const isEditing = editingTaskId === task.id;
+                const isDeleting = deleteTaskId === task.id;
+                const isLocked = task.status === 'completed';
                 return (
                   <div
                     key={task.id}
                     className={`p-4 rounded-xl border transition-colors flex flex-col gap-3 ${
-                      isCompleting
+                      isCompleting || isEditing || isDeleting
                         ? 'bg-white border-[#16a34a]/50 shadow-xs'
                         : 'bg-[#f8fafc] border-[#e0e8f0]'
                     }`}
@@ -671,6 +750,39 @@ export function SchedulePage({
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
+                        {!isLocked && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => isEditing ? setEditingTaskId(null) : openTaskEditor(task)}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                                isEditing
+                                  ? 'bg-[#111827] border-[#111827] text-white'
+                                  : 'bg-white border-[#cfdbe7] text-[#101318] hover:border-[#16a34a] hover:text-[#16a34a]'
+                              }`}
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              <span>{isEditing ? 'Tutup Edit' : 'Edit'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeleteTaskId(isDeleting ? null : task.id);
+                                setTaskActionError('');
+                                setEditingTaskId(null);
+                                setCompletionTaskId(null);
+                              }}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                                isDeleting
+                                  ? 'bg-red-600 border-red-600 text-white'
+                                  : 'bg-white border-red-200 text-red-600 hover:bg-red-50'
+                              }`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>{isDeleting ? 'Batal Hapus' : 'Hapus'}</span>
+                            </button>
+                          </>
+                        )}
                         {task.status !== 'completed' && (
                           <button
                             type="button"
@@ -689,6 +801,99 @@ export function SchedulePage({
                         )}
                       </div>
                     </div>
+
+                    {isEditing && (
+                      <form onSubmit={handleSaveTask} className="w-full rounded-lg bg-[#f8fafc] border border-[#e0e8f0] p-3.5 space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <label className="block text-xs font-medium text-[#101318]">
+                            Nama Kegiatan
+                            <input
+                              type="text"
+                              required
+                              maxLength={160}
+                              value={editTitle}
+                              onChange={(event) => setEditTitle(event.target.value)}
+                              className="mt-1 w-full h-9 px-2.5 text-sm bg-white border border-[#cfdbe7] rounded-lg focus:outline-none focus:border-[#16a34a]"
+                            />
+                          </label>
+                          <label className="block text-xs font-medium text-[#101318]">
+                            Jenis Kegiatan
+                            <select
+                              value={editTaskType}
+                              onChange={(event) => setEditTaskType(event.target.value as FarmTask['task_type'])}
+                              className="mt-1 w-full h-9 px-2.5 text-sm bg-white border border-[#cfdbe7] rounded-lg focus:outline-none focus:border-[#16a34a]"
+                            >
+                              {[
+                                ['persiapan_lahan', 'Persiapan Lahan'],
+                                ['persemaian', 'Persemaian'],
+                                ['penanaman', 'Penanaman'],
+                                ['pemupukan', 'Pemupukan'],
+                                ['pengairan', 'Pengairan'],
+                                ['pemeliharaan', 'Pemeliharaan'],
+                                ['panen', 'Panen'],
+                                ['lainnya', 'Lainnya'],
+                              ].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                            </select>
+                          </label>
+                          <label className="block text-xs font-medium text-[#101318]">
+                            Tanggal Jadwal
+                            <input
+                              type="date"
+                              required
+                              value={editDate}
+                              onChange={(event) => setEditDate(event.target.value)}
+                              className="mt-1 w-full h-9 px-2.5 text-sm bg-white border border-[#cfdbe7] rounded-lg focus:outline-none focus:border-[#16a34a]"
+                            />
+                          </label>
+                          <label className="block text-xs font-medium text-[#101318]">
+                            Estimasi Biaya (Rp)
+                            <input
+                              type="number"
+                              min="0"
+                              step="1000"
+                              required
+                              value={editCost}
+                              onChange={(event) => setEditCost(event.target.value)}
+                              className="mt-1 w-full h-9 px-2.5 text-sm bg-white border border-[#cfdbe7] rounded-lg focus:outline-none focus:border-[#16a34a]"
+                            />
+                          </label>
+                        </div>
+                        <label className="block text-xs font-medium text-[#101318]">
+                          Keterangan
+                          <textarea
+                            rows={2}
+                            maxLength={500}
+                            value={editDescription}
+                            onChange={(event) => setEditDescription(event.target.value)}
+                            className="mt-1 w-full p-2.5 text-sm bg-white border border-[#cfdbe7] rounded-lg focus:outline-none focus:border-[#16a34a]"
+                          />
+                        </label>
+                        <div className="flex justify-end gap-2">
+                          <button type="button" onClick={() => setEditingTaskId(null)} disabled={savingTask} className="h-9 px-3 rounded-lg bg-white border border-[#cfdbe7] text-xs font-medium text-[#586c85]">Batal</button>
+                          <button type="submit" disabled={savingTask} className="h-9 px-3.5 rounded-lg bg-[#16a34a] text-white text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-60">
+                            {savingTask && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                            {savingTask ? 'Menyimpan...' : 'Simpan Perubahan'}
+                          </button>
+                        </div>
+                        {taskActionError && <p className="text-xs text-red-600">{taskActionError}</p>}
+                      </form>
+                    )}
+
+                    {isDeleting && (
+                      <div className="w-full rounded-lg bg-red-50 border border-red-200 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <p className="text-xs text-red-700">
+                          Hapus permanen kegiatan <strong>{task.title}</strong>? Tindakan ini tidak dapat dibatalkan.
+                        </p>
+                        <div className="flex gap-2 shrink-0">
+                          <button type="button" onClick={() => setDeleteTaskId(null)} disabled={deletingTask} className="h-9 px-3 rounded-lg bg-white border border-[#cfdbe7] text-xs font-medium text-[#586c85]">Batal</button>
+                          <button type="button" onClick={() => void handleDeleteTask(task.id)} disabled={deletingTask} className="h-9 px-3.5 rounded-lg bg-red-600 text-white text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-60">
+                            {deletingTask && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                            {deletingTask ? 'Menghapus...' : 'Ya, Hapus Kegiatan'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {isLocked && <p className="text-[11px] text-[#64758c]">Kegiatan selesai dikunci agar catatan biaya aktual tetap terjaga.</p>}
 
                     {isCompleting && (
                       <form

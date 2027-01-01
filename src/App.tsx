@@ -36,6 +36,7 @@ import {
   createCropCycleApi,
   createFarmApi,
   createScheduleTaskApi,
+  deleteScheduleTaskApi,
   deleteFarmApi,
   fetchBudgetApi,
   fetchCropCyclesApi,
@@ -47,6 +48,7 @@ import {
   updateBudgetApi,
   updateCropCycleApi,
   updateCropCycleStageApi,
+  updateScheduleTaskApi,
   updateScheduleTaskStatusApi,
   type EditedProposalChange,
 } from './lib/api';
@@ -701,6 +703,59 @@ export default function App() {
     showToast('success', 'Status kegiatan diperbarui.');
   };
 
+  const handleUpdateTask = async (
+    taskId: string,
+    updates: Pick<FarmTask, 'title' | 'description' | 'task_type' | 'scheduled_date' | 'estimated_cost'>
+  ) => {
+    const currentTask = tasks.find((task) => task.id === taskId);
+    if (!currentTask) throw new Error('Kegiatan tidak ditemukan.');
+
+    let updatedTask: FarmTask = { ...currentTask, ...updates };
+    if (!user.isDemo) {
+      try {
+        updatedTask = await updateScheduleTaskApi(taskId, updates, false);
+      } catch (apiError) {
+        if (!supabase) throw apiError;
+        const { data, error } = await supabase
+          .from('farm_tasks')
+          .update(updates)
+          .eq('id', taskId)
+          .select('*')
+          .single();
+        if (error) throw new Error(error.message);
+        updatedTask = data as FarmTask;
+      }
+    }
+
+    setTasks((prev) => prev.map((task) => task.id === taskId ? updatedTask : task));
+    showToast('success', 'Detail kegiatan berhasil diperbarui.');
+  };
+
+  const handleDeleteTask = async (taskId: string) => {
+    const task = tasks.find((item) => item.id === taskId);
+    if (!task) throw new Error('Kegiatan tidak ditemukan.');
+
+    if (!user.isDemo) {
+      try {
+        await deleteScheduleTaskApi(taskId, false);
+      } catch (apiError) {
+        if (!supabase) throw apiError;
+        const { data, error } = await supabase
+          .from('farm_tasks')
+          .delete()
+          .eq('id', taskId)
+          .select('id')
+          .maybeSingle();
+        if (error || !data) {
+          throw new Error(error?.message || 'Kegiatan tidak ditemukan atau akses ditolak.');
+        }
+      }
+    }
+
+    setTasks((prev) => prev.filter((item) => item.id !== taskId));
+    showToast('info', `Kegiatan "${task.title}" dihapus dari jadwal.`);
+  };
+
   const handleUpdateBudget = async (nextBudget: number) => {
     setTotalBudget(nextBudget);
     const activeFarmCycles = selectedFarmId
@@ -1072,6 +1127,8 @@ export default function App() {
               onUpdateCycle={handleUpdateCropCycle}
               onUpdateCycleStage={handleUpdateCycleStage}
               onAddTask={handleAddTask}
+              onUpdateTask={handleUpdateTask}
+              onDeleteTask={handleDeleteTask}
               onUpdateTaskStatus={handleUpdateTaskStatus}
               isDemo={user.isDemo}
               onSuggestionTaskCreated={(task) => setTasks((prev) => [...prev, task])}
