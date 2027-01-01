@@ -156,16 +156,22 @@ export async function createScheduleTaskApi(
 export async function updateScheduleTaskStatusApi(
   taskId: string,
   status: TaskStatus,
-  actualCost: number | null,
+  updates: {
+    actual_cost: number | null;
+    scheduled_date: string;
+  },
   isDemo: boolean
 ): Promise<void> {
   const headers = await buildAuthHeaders(isDemo);
   const res = await fetch(`/api/schedules/${encodeURIComponent(taskId)}`, {
     method: 'PATCH',
     headers,
-    body: JSON.stringify({ status, actual_cost: actualCost }),
+    body: JSON.stringify({ status, ...updates }),
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) {
+    const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(errBody.error || `HTTP ${res.status}`);
+  }
 }
 
 export async function fetchBudgetApi(

@@ -22,7 +22,11 @@ interface SchedulePageProps {
   onUpdateCycle: (cycleId: string, updates: Pick<CropCycle, 'variety' | 'planting_date' | 'plant_condition_notes'>) => Promise<void> | void;
   onUpdateCycleStage: (cycleId: string, stage: GrowthStage) => Promise<void> | void;
   onAddTask: (task: Omit<FarmTask, 'id'>) => Promise<void> | void;
-  onUpdateTaskStatus: (taskId: string, status: TaskStatus) => void;
+  onUpdateTaskStatus: (
+    taskId: string,
+    status: TaskStatus,
+    completion?: { actualCost: number; scheduledDate: string }
+  ) => Promise<void>;
   isDemo: boolean;
   onSuggestionTaskCreated: (task: FarmTask) => void;
   totalBudget: number;
@@ -113,6 +117,11 @@ export function SchedulePage({
   );
   const [suggestionLoading, setSuggestionLoading] = useState(false);
   const [suggestionError, setSuggestionError] = useState('');
+  const [completionTaskId, setCompletionTaskId] = useState<string | null>(null);
+  const [actualDate, setActualDate] = useState('');
+  const [actualCost, setActualCost] = useState('');
+  const [completionError, setCompletionError] = useState('');
+  const [completingTask, setCompletingTask] = useState(false);
 
   useEffect(() => {
     setSuggestionStage(activeCycle?.current_growth_stage || 'persiapan_lahan');
@@ -225,6 +234,39 @@ export function SchedulePage({
       setTitle('');
     } finally {
       setAddingTask(false);
+    }
+  };
+
+  const openCompletionForm = (task: FarmTask) => {
+    setCompletionTaskId(task.id);
+    setActualDate(new Date().toISOString().slice(0, 10));
+    setActualCost(String(task.estimated_cost));
+    setCompletionError('');
+  };
+
+  const handleCompleteTask = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!completionTaskId || completingTask) return;
+    const parsedCost = Number(actualCost);
+    if (!actualDate || !Number.isFinite(parsedCost) || parsedCost < 0) {
+      setCompletionError('Tanggal pelaksanaan dan biaya aktual yang valid wajib diisi.');
+      return;
+    }
+
+    setCompletingTask(true);
+    setCompletionError('');
+    try {
+      await onUpdateTaskStatus(completionTaskId, 'completed', {
+        actualCost: parsedCost,
+        scheduledDate: actualDate,
+      });
+      setCompletionTaskId(null);
+    } catch (error) {
+      setCompletionError(
+        error instanceof Error ? error.message : 'Gagal menyimpan realisasi kegiatan.'
+      );
+    } finally {
+      setCompletingTask(false);
     }
   };
 
@@ -607,7 +649,11 @@ export function SchedulePage({
                       <p className="text-xs text-[#64758c]">{task.description}</p>
                       <p className="text-xs text-[#586c85] inline-flex items-center gap-1.5">
                         <Clock className="w-3.5 h-3.5" />
-                        {task.scheduled_date} · Estimasi: {formatRupiah(task.estimated_cost)}
+                        {task.status === 'completed' ? 'Pelaksanaan' : 'Jadwal'}: {task.scheduled_date}
+                        {' · Estimasi: '}{formatRupiah(task.estimated_cost)}
+                        {task.actual_cost !== null && (
+                          <span>{' · Aktual: '}{formatRupiah(task.actual_cost)}</span>
+                        )}
                       </p>
                     </div>
 
@@ -615,7 +661,7 @@ export function SchedulePage({
                       {task.status !== 'completed' && (
                         <button
                           type="button"
-                          onClick={() => onUpdateTaskStatus(task.id, 'completed')}
+                          onClick={() => openCompletionForm(task)}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#cfdbe7] text-xs font-medium text-[#101318] hover:border-[#16a34a] hover:text-[#16a34a] transition-colors"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
@@ -623,6 +669,55 @@ export function SchedulePage({
                         </button>
                       )}
                     </div>
+                    {completionTaskId === task.id && (
+                      <form
+                        onSubmit={handleCompleteTask}
+                        className="w-full grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end border-t border-[#e0e8f0] pt-3"
+                      >
+                        <label className="block text-xs font-medium text-[#101318]">
+                          Tanggal Pelaksanaan
+                          <input
+                            type="date"
+                            required
+                            value={actualDate}
+                            onChange={(event) => setActualDate(event.target.value)}
+                            className="mt-1 w-full h-9 px-2.5 text-sm border border-[#cfdbe7] rounded-lg"
+                          />
+                        </label>
+                        <label className="block text-xs font-medium text-[#101318]">
+                          Biaya Aktual (Rp)
+                          <input
+                            type="number"
+                            min="0"
+                            step="1000"
+                            required
+                            value={actualCost}
+                            onChange={(event) => setActualCost(event.target.value)}
+                            className="mt-1 w-full h-9 px-2.5 text-sm border border-[#cfdbe7] rounded-lg"
+                          />
+                        </label>
+                        <div className="flex gap-2">
+                          <button
+                            type="submit"
+                            disabled={completingTask}
+                            className="h-9 px-3 rounded-lg bg-[#16a34a] text-white text-xs font-medium disabled:opacity-60"
+                          >
+                            {completingTask ? 'Menyimpan...' : 'Simpan Realisasi'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={completingTask}
+                            onClick={() => setCompletionTaskId(null)}
+                            className="h-9 px-3 rounded-lg border border-[#cfdbe7] text-xs font-medium"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                        {completionError && (
+                          <p className="sm:col-span-3 text-xs text-red-600">{completionError}</p>
+                        )}
+                      </form>
+                    )}
                   </div>
                 );
               })

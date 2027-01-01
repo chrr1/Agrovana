@@ -669,35 +669,35 @@ export default function App() {
     showToast('success', `Kegiatan "${newTask.title}" ditambahkan ke jadwal.`);
   };
 
-  const handleUpdateTaskStatus = async (taskId: string, status: TaskStatus) => {
-    let nextActualCost: number | null = null;
-    setTasks((prev) =>
-      prev.map((t) => {
-        if (t.id !== taskId) return t;
-        nextActualCost =
-          status === 'completed' && t.actual_cost === null
-            ? t.estimated_cost
-            : t.actual_cost;
-        return {
-          ...t,
-          status,
-          actual_cost: nextActualCost,
-        };
-      })
-    );
+  const handleUpdateTaskStatus = async (
+    taskId: string,
+    status: TaskStatus,
+    completion?: { actualCost: number; scheduledDate: string }
+  ) => {
+    const currentTask = tasks.find((task) => task.id === taskId);
+    if (!currentTask) throw new Error('Kegiatan tidak ditemukan.');
+    const updates = {
+      status,
+      actual_cost: completion?.actualCost ?? currentTask.actual_cost,
+      scheduled_date: completion?.scheduledDate ?? currentTask.scheduled_date,
+    };
 
     if (!user.isDemo) {
       try {
-        await updateScheduleTaskStatusApi(taskId, status, nextActualCost, false);
-      } catch {
-        if (supabase) {
-          await supabase
+        await updateScheduleTaskStatusApi(taskId, status, updates, false);
+      } catch (apiError) {
+        if (!supabase) throw apiError;
+        const { error } = await supabase
             .from('farm_tasks')
-            .update({ status, actual_cost: nextActualCost })
+            .update(updates)
             .eq('id', taskId);
-        }
+        if (error) throw new Error(error.message);
       }
     }
+
+    setTasks((prev) =>
+      prev.map((task) => (task.id === taskId ? { ...task, ...updates } : task))
+    );
     showToast('success', 'Status kegiatan diperbarui.');
   };
 
