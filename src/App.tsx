@@ -47,6 +47,7 @@ import {
   updateBudgetApi,
   updateCropCycleStageApi,
   updateScheduleTaskStatusApi,
+  type EditedProposalChange,
 } from './lib/api';
 import { runLocalAgentFallback } from './lib/localAgentFallback';
 
@@ -710,7 +711,10 @@ export default function App() {
     }
   };
 
-  const handleApproveProposal = async (notes: string) => {
+  const handleApproveProposal = async (
+    notes: string,
+    editedChanges?: EditedProposalChange[]
+  ) => {
     if (!proposal) return;
     let apiResult: Awaited<ReturnType<typeof approveProposalApi>> | null = null;
     try {
@@ -718,6 +722,7 @@ export default function App() {
         proposalId: proposal.id,
         notes,
         isDemo: user.isDemo,
+        editedChanges,
       });
     } catch {
       // Fallback to direct Supabase persistence when running Vite without Vercel API server
@@ -805,8 +810,16 @@ export default function App() {
         setTasks((prev) => [...prev, ...tasksToAdd]);
       }
     } else {
+      const editLookup = new Map(
+        (editedChanges || []).map((e) => [e.taskId, e])
+      );
+      const mergedChanges = proposal.changes.map((c) => {
+        const edit = editLookup.get(c.taskId);
+        return edit ? { ...c, newDate: edit.newDate, newCost: edit.newCost } : c;
+      });
+
       if (!apiResult && !user.isDemo && supabase) {
-        for (const change of proposal.changes) {
+        for (const change of mergedChanges) {
           await supabase
             .from('farm_tasks')
             .update({
@@ -820,7 +833,7 @@ export default function App() {
 
       setTasks((prev) =>
         prev.map((task) => {
-          const change = proposal.changes.find((c) => c.taskId === task.id);
+          const change = mergedChanges.find((c) => c.taskId === task.id);
           if (!change) return task;
           return {
             ...task,

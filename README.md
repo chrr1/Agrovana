@@ -8,8 +8,10 @@ Aplikasi web berbasis **Agentic AI** dan **Human-AI Collaboration** untuk memban
 
 ## Key Features
 
-- **Agentic AI Orchestration (Gemini Function Calling):** Agen AI menjalankan serangkaian *tools* tervalidasi backend (`get_farm_data`, `get_crop_cycle`, `get_farm_schedule`, `get_weather_forecast`, `evaluate_schedule`, `check_budget`, `generate_plan_proposal`, `validate_plan`, `save_schedule`).
-- **Human-in-the-Loop Approval Gate:** Agen tidak pernah mengubah jadwal permanen secara sepihak. Setiap usulan ditampilkan dalam perbandingan jadwal lama vs. baru beserta alasan dan dampak anggaran untuk disetujui atau ditolak petani.
+- **Agentic AI Orchestration (Gemini Function Calling):** Agen AI menjalankan serangkaian *tools* tervalidasi backend (`get_farm_data`, `get_crop_cycle`, `get_farm_schedule`, `get_weather_forecast`, `evaluate_schedule`, `check_budget`, `generate_plan_proposal`, `generate_initial_plan`, `validate_plan`, `save_schedule`).
+- **Human-in-the-Loop Approval Gate:** Agen tidak pernah mengubah jadwal permanen secara sepihak. Setiap usulan ditampilkan dalam perbandingan jadwal lama vs. baru beserta alasan dan dampak anggaran—dan petani dapat mengubah tanggal/biaya sebelum menyetujui atau menolak.
+- **Saran Kegiatan AI per Fase:** Rekomendasi alternatif kegiatan budidaya per fase pertumbuhan berbasis Gemini AI dengan cache terstruktur (`phase_suggestions`).
+- **Interactive Farm Map:** Peta OpenStreetMap interaktif berbasis Leaflet untuk memvisualisasikan lokasi lahan dan memilih koordinat sawah.
 - **Weather-Aware Scheduling:** Integrasi data prakiraan cuaca **BMKG** dan data historis **NASA POWER** dengan *snapshot caching* di database.
 - **Budget Guardrails:** Validasi total estimasi biaya terhadap sisa anggaran budidaya sebelum perubahan disimpan.
 - **Audit Trail & Transparency:** Seluruh eksekusi agen (`agent_runs`), usulan (`plan_proposals`), dan keputusan pengguna (`approvals`) tercatat di PostgreSQL.
@@ -52,7 +54,7 @@ SUPABASE_URL=https://your-project-id.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=your-supabase-service-role-key
 
 GEMINI_API_KEY=your-gemini-api-key
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3-flash-preview
 
 VITE_DEMO_EMAIL=demo@agrovana.id
 VITE_DEMO_PASSWORD=AgrovanaDemo2026!
@@ -74,7 +76,7 @@ VITE_DEMO_PASSWORD=AgrovanaDemo2026!
    ```
 
 3. **Terapkan skema database Supabase:**
-   Jalankan file SQL di `supabase/migrations/001_initial_schema.sql` melalui **Supabase SQL Editor**.
+   Jalankan file SQL di `supabase/migrations/001_initial_schema.sql` dan `supabase/migrations/002_phase_suggestions.sql` melalui **Supabase SQL Editor**.
 
 4. **Jalankan server pengembangan:**
    ```bash

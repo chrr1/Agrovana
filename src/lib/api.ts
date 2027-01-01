@@ -309,16 +309,28 @@ export interface ApproveProposalResponse {
   cropCycleId?: string;
 }
 
+export interface EditedProposalChange {
+  taskId: string;
+  newDate: string;
+  newCost: number;
+}
+
 export async function approveProposalApi(params: {
   proposalId: string;
   notes: string;
   isDemo: boolean;
+  editedChanges?: EditedProposalChange[];
 }): Promise<ApproveProposalResponse> {
   const headers = await buildAuthHeaders(params.isDemo);
   const res = await fetch(`/api/agent/proposals/${encodeURIComponent(params.proposalId)}/approve`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ notes: params.notes }),
+    body: JSON.stringify({
+      notes: params.notes,
+      ...(params.editedChanges && params.editedChanges.length > 0
+        ? { editedChanges: params.editedChanges }
+        : {}),
+    }),
   });
 
   if (!res.ok) {

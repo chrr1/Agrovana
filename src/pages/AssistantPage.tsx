@@ -11,6 +11,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import type { PlanProposal, ToolCallLog } from '../types/agrovana';
+import type { EditedProposalChange } from '../lib/api';
 import { formatRupiah } from '../data/mockData';
 
 interface ChatMessage {
@@ -26,7 +27,10 @@ interface AssistantPageProps {
   toolLogs: ToolCallLog[];
   proposal: PlanProposal | null;
   onRunAgentPrompt: (prompt: string) => Promise<string>;
-  onApproveProposal: (notes: string) => Promise<void> | void;
+  onApproveProposal: (
+    notes: string,
+    editedChanges?: EditedProposalChange[]
+  ) => Promise<void> | void;
   onRejectProposal: (notes: string) => Promise<void> | void;
 }
 
@@ -43,7 +47,22 @@ export function AssistantPage({
   const [approvalNotes, setApprovalNotes] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [decisionLoading, setDecisionLoading] = useState<'approve' | 'reject' | null>(null);
+  const [editedMap, setEditedMap] = useState<
+    Record<string, { newDate: string; newCost: number }>
+  >({});
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!proposal) {
+      setEditedMap({});
+      return;
+    }
+    const initial: Record<string, { newDate: string; newCost: number }> = {};
+    for (const item of proposal.changes) {
+      initial[item.taskId] = { newDate: item.newDate, newCost: item.newCost };
+    }
+    setEditedMap(initial);
+  }, [proposal?.id]);
   const storageKey = `agrovana_chat_${isDemo ? 'demo' : activeFarmName || 'user'}`;
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
     try {
@@ -139,7 +158,17 @@ export function AssistantPage({
     setDecisionLoading(action);
     try {
       if (action === 'approve') {
-        await onApproveProposal(approvalNotes);
+        const editedChanges: EditedProposalChange[] = (proposal?.changes || []).map(
+          (item) => ({
+            taskId: item.taskId,
+            newDate: editedMap[item.taskId]?.newDate ?? item.newDate,
+            newCost: editedMap[item.taskId]?.newCost ?? item.newCost,
+          })
+        );
+        await onApproveProposal(
+          approvalNotes,
+          editedChanges.length > 0 ? editedChanges : undefined
+        );
       } else {
         await onRejectProposal(approvalNotes);
       }
@@ -386,8 +415,49 @@ export function AssistantPage({
                       <p className="text-[10px] uppercase tracking-wide text-[#16a34a] font-semibold">
                         Usulan Jadwal Baru
                       </p>
-                      <p className="font-semibold text-[#101318] mt-0.5">{item.newDate}</p>
-                      <p className="text-[#16a34a] font-medium">{formatRupiah(item.newCost)}</p>
+                      {proposal.status === 'pending' ? (
+                        <div className="mt-1 space-y-1.5">
+                          <input
+                            type="date"
+                            value={editedMap[item.taskId]?.newDate ?? item.newDate}
+                            onChange={(e) =>
+                              setEditedMap((prev) => ({
+                                ...prev,
+                                [item.taskId]: {
+                                  newDate: e.target.value,
+                                  newCost: prev[item.taskId]?.newCost ?? item.newCost,
+                                },
+                              }))
+                            }
+                            className="w-full h-7 px-2 text-xs font-semibold text-[#101318] border border-[#cfdbe7] rounded focus:outline-none focus:border-[#16a34a]"
+                          />
+                          <input
+                            type="number"
+                            min="0"
+                            step="10000"
+                            value={editedMap[item.taskId]?.newCost ?? item.newCost}
+                            onChange={(e) =>
+                              setEditedMap((prev) => ({
+                                ...prev,
+                                [item.taskId]: {
+                                  newDate: prev[item.taskId]?.newDate ?? item.newDate,
+                                  newCost: Math.max(0, Number(e.target.value) || 0),
+                                },
+                              }))
+                            }
+                            className="w-full h-7 px-2 text-xs font-medium text-[#16a34a] border border-[#cfdbe7] rounded focus:outline-none focus:border-[#16a34a]"
+                          />
+                        </div>
+                      ) : (
+                        <>
+                          <p className="font-semibold text-[#101318] mt-0.5">
+                            {editedMap[item.taskId]?.newDate ?? item.newDate}
+                          </p>
+                          <p className="text-[#16a34a] font-medium">
+                            {formatRupiah(editedMap[item.taskId]?.newCost ?? item.newCost)}
+                          </p>
+                        </>
+                      )}
                     </div>
                   </div>
 

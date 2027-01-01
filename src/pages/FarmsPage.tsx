@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { MapPin, Plus, Trash2, Ruler, X, AlertTriangle, Loader2 } from 'lucide-react';
 import type { Farm } from '../types/agrovana';
+import { FarmMap } from '../components/maps/FarmMap';
 
 interface FarmsPageProps {
   farms: Farm[];
@@ -81,6 +82,16 @@ export function FarmsPage({ farms, onAddFarm, onDeleteFarm }: FarmsPageProps) {
           Kelola lokasi, luas lahan, dan koordinat sawah untuk pengambilan data cuaca BMKG
         </p>
       </div>
+
+      <FarmMap
+        farms={farms}
+        draftLat={parseDecimal(latitude)}
+        draftLng={parseDecimal(longitude)}
+        onPickCoordinates={(lat, lng) => {
+          setLatitude(String(lat));
+          setLongitude(String(lng));
+        }}
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Form Tambah Lahan */}
