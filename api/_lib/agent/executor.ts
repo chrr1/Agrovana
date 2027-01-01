@@ -564,6 +564,7 @@ export class AgentToolExecutor {
 
     const contextKey = createHash('sha256').update(JSON.stringify({
       growthStage,
+      currentGrowthStage: cycle.current_growth_stage,
       variety: cycle.variety,
       plantingDate: cycle.planting_date,
       plantCondition: cycle.plant_condition_notes,
@@ -735,6 +736,7 @@ export class AgentToolExecutor {
     const remainingBudget = calculateBudgetSummary(tasks, totalBudget).remainingBudget;
     const contextKey = createHash('sha256').update(JSON.stringify({
       growthStage,
+      currentGrowthStage: cycle.current_growth_stage,
       variety: cycle.variety,
       plantingDate: cycle.planting_date,
       plantCondition: cycle.plant_condition_notes,

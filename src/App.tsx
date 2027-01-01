@@ -586,6 +586,32 @@ export default function App() {
           .select('*')
           .single();
         if (data) updatedCycle = data as CropCycle;
+
+        await supabase
+          .from('phase_suggestions')
+          .delete()
+          .eq('crop_cycle_id', cycleId)
+          .eq('status', 'pending');
+
+        const { data: pendingPhaseProposals } = await supabase
+          .from('plan_proposals')
+          .select('id, proposal_data')
+          .eq('crop_cycle_id', cycleId)
+          .eq('status', 'pending');
+
+        const pendingPhaseProposalIds = (pendingPhaseProposals || [])
+          .filter((proposal) => {
+            const proposalData = proposal.proposal_data as Record<string, unknown> | null;
+            return proposalData?.proposalType === 'phase_suggestion';
+          })
+          .map((proposal) => proposal.id);
+
+        if (pendingPhaseProposalIds.length > 0) {
+          await supabase
+            .from('plan_proposals')
+            .delete()
+            .in('id', pendingPhaseProposalIds);
+        }
       }
     }
     if (!updatedCycle) {

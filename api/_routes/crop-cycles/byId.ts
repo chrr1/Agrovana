@@ -88,5 +88,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     return sendError(res, 500, 'Gagal memperbarui siklus budidaya.', error.message);
   }
+
+  await adminClient
+    .from('phase_suggestions')
+    .delete()
+    .eq('crop_cycle_id', cycleId)
+    .eq('status', 'pending');
+
+  const { data: pendingPhaseProposals } = await adminClient
+    .from('plan_proposals')
+    .select('id, proposal_data')
+    .eq('crop_cycle_id', cycleId)
+    .eq('status', 'pending');
+
+  const pendingPhaseProposalIds = (pendingPhaseProposals || [])
+    .filter((proposal) => {
+      const proposalData = proposal.proposal_data as Record<string, unknown> | null;
+      return proposalData?.proposalType === 'phase_suggestion';
+    })
+    .map((proposal) => proposal.id);
+
+  if (pendingPhaseProposalIds.length > 0) {
+    await adminClient
+      .from('plan_proposals')
+      .delete()
+      .in('id', pendingPhaseProposalIds);
+  }
+
   return sendJson(res, 200, { cropCycle: data });
 }
