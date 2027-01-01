@@ -196,7 +196,7 @@ export function FarmsPage({ farms, onAddFarm, onDeleteFarm }: FarmsPageProps) {
             >
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2">
-                  <span className="w-7 h-7 rounded-lg bg-[#edfdf4] text-[#16a34a] flex items-center justify-center">
+                  <span className="w-7 h-7 rounded-lg bg-[#f1f5f9] text-[#16a34a] flex items-center justify-center">
                     <MapPin className="w-4 h-4" />
                   </span>
                   <h3 className="text-sm font-semibold text-[#101318]">{farm.name}</h3>

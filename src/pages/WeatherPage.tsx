@@ -49,7 +49,8 @@ export function WeatherPage({ activeFarm, weather, onRefreshWeather }: WeatherPa
 
         <div className="flex items-center gap-2">
           {selectedFarm && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#edfdf4] border border-[#bbf7d0] text-xs font-medium text-[#16a34a]">
+            <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white border border-[#e2e8f0] text-xs font-medium text-[#111827]">
+              <span className="w-2 h-2 rounded-full bg-[#16a34a]" />
               {selectedFarm.name}
             </span>
           )}
@@ -237,7 +238,7 @@ export function WeatherPage({ activeFarm, weather, onRefreshWeather }: WeatherPa
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="p-3.5 rounded-lg bg-[#edfdf4] border border-[#bbf7d0]">
+              <div className="p-3.5 rounded-lg bg-[#f8fafc] border border-[#e0e8f0] border-l-4 border-l-[#16a34a]">
                 <p className="font-semibold text-[#101318]">Prakiraan Terkini — BMKG API</p>
                 <p className="text-[#586c85] mt-1 leading-relaxed">
                   Digunakan sebagai acuan utama untuk mengevaluasi jadwal kegiatan 1–3 hari ke depan

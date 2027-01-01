@@ -1,28 +1,20 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  MapPin,
-  Calendar,
-  ChevronDown,
-  ChevronRight,
-  Info,
-  Plus,
-  Bot,
   Sprout,
-  Wallet,
-  Wrench,
-  ShieldCheck,
-  Cloud,
+  MapPin,
+  CloudRain,
+  Sparkles,
+  ArrowRight,
+  Layers,
+  AlertTriangle,
+  Search,
+  RefreshCw,
+  Calendar,
+  TrendingUp,
 } from 'lucide-react';
-import {
-  ResponsiveContainer,
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-  ReferenceLine,
-} from 'recharts';
+import { Circle, MapContainer, Marker, TileLayer, useMap } from 'react-leaflet';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import type {
   CropCycle,
   Farm,
@@ -33,6 +25,21 @@ import type {
   WeatherForecastDay,
 } from '../types/agrovana';
 import { formatRupiah, GROWTH_STAGES } from '../data/mockData';
+
+const agriPinIcon = L.divIcon({
+  className: '',
+  html: `<div style="width:16px;height:16px;border-radius:9999px;background:#2e9d5b;border:2.5px solid #ffffff;box-shadow:0 0 0 6px rgba(46,157,91,0.3);"></div>`,
+  iconSize: [16, 16],
+  iconAnchor: [8, 8],
+});
+
+function MapCenterUpdater({ center }: { center: [number, number] }) {
+  const map = useMap();
+  useEffect(() => {
+    map.setView(center, 15, { animate: true });
+  }, [center[0], center[1], map]);
+  return null;
+}
 
 interface DashboardPageProps {
   farms: Farm[];
@@ -47,33 +54,6 @@ interface DashboardPageProps {
   onNavigate: (page: NavPage) => void;
   onSelectFarm: (farmId: string) => Promise<void> | void;
 }
-
-// Exact 23 tapered radial rays from Figma's Production Overview gauge (viewBox 0 0 170 114)
-const GAUGE_RAYS = [
-  'M42.16 107.67L14.26 105.02C11.5933 104.887 10.2033 106.003 10.09 108.37C9.97667 110.73 11.25 111.977 13.91 112.11L41.94 112.17C43.6067 112.25 44.4767 111.54 44.55 110.04C44.6233 108.54 43.8267 107.75 42.16 107.67Z',
-  'M43.17 101.8L15.9 95.32C13.2733 94.8267 11.7433 95.7433 11.31 98.07C10.87 100.397 11.96 101.807 14.58 102.3L42.33 106.22C43.97 106.533 44.9267 105.953 45.2 104.48C45.48 103.007 44.8033 102.113 43.17 101.8Z',
-  'M44.97 96.13L18.86 85.95C16.3333 85.0967 14.69 85.7933 13.93 88.04C13.1767 90.28 14.0633 91.8267 16.59 92.68L43.54 100.39C45.1133 100.923 46.14 100.48 46.62 99.06C47.1 97.64 46.55 96.6633 44.97 96.13Z',
-  'M47.55 90.76L23.08 77.07C20.6933 75.8833 18.9733 76.3467 17.92 78.46C16.86 80.58 17.5233 82.2333 19.91 83.42L45.53 94.78C47.0233 95.5267 48.1067 95.23 48.78 93.89C49.4467 92.55 49.0367 91.5067 47.55 90.76Z',
-  'M50.83 85.79L28.49 68.87C26.2967 67.3567 24.53 67.5767 23.19 69.53C21.85 71.4767 22.2767 73.2067 24.47 74.72L48.29 89.5C49.6633 90.4467 50.7733 90.3 51.62 89.06C52.4667 87.8267 52.2033 86.7367 50.83 85.79Z',
-  'M54.78 81.33L34.98 61.48C33.0133 59.68 31.2333 59.6567 29.64 61.41C28.04 63.1567 28.2233 64.9267 30.19 66.72L51.74 84.65C52.9733 85.7767 54.0933 85.7867 55.1 84.68C56.1133 83.5733 56.0067 82.4567 54.78 81.33Z',
-  'M59.3 77.46L42.43 55.07C40.73 53.0167 38.97 52.7433 37.15 54.25C35.3233 55.7633 35.26 57.5467 36.96 59.6L55.83 80.33C56.8967 81.61 58.0067 81.7733 59.16 80.82C60.3133 79.86 60.36 78.74 59.3 77.46Z',
-  'M64.31 74.24L50.69 49.74C49.29 47.4733 47.5833 46.96 45.57 48.2C43.5567 49.4467 43.25 51.2033 44.65 53.47L60.48 76.61C61.3533 78.0233 62.43 78.3367 63.71 77.55C64.9833 76.7633 65.1833 75.66 64.31 74.24Z',
-  'M69.71 71.75L59.61 45.6C58.5367 43.16 56.9167 42.4167 54.75 43.37C52.5833 44.3233 52.0367 46.02 53.11 48.46L65.6 73.56C66.2667 75.0867 67.2867 75.5467 68.66 74.94C70.0333 74.3333 70.3833 73.27 69.71 71.75Z',
-  'M75.41 70.02L69.01 42.73C68.2833 40.1633 66.78 39.2033 64.5 39.85C62.2267 40.4967 61.4533 42.1033 62.18 44.67L71.08 71.25C71.54 72.8567 72.49 73.4533 73.93 73.04C75.3767 72.6333 75.87 71.6267 75.41 70.02Z',
-  'M81.3 69.1L78.72 41.19C78.3533 38.55 76.9967 37.3933 74.65 37.72C72.31 38.0467 71.3233 39.53 71.69 42.17L76.84 69.72C77.0667 71.3733 77.9233 72.0967 79.41 71.89C80.8967 71.6833 81.5267 70.7533 81.3 69.1Z',
-  'M87.25 69L88.55 41C88.55 38.3333 87.3667 37 85 37C82.6333 37 81.45 38.3333 81.45 41L82.75 69C82.75 70.6667 83.5 71.5 85 71.5C86.5 71.5 87.25 70.6667 87.25 69Z',
-  'M93.16 69.72L98.31 42.17C98.6767 39.53 97.69 38.0467 95.35 37.72C93.0033 37.3933 91.6467 38.55 91.28 41.19L88.7 69.1C88.4733 70.7533 89.1033 71.6833 90.59 71.89C92.0767 72.0967 92.9333 71.3733 93.16 69.72Z',
-  'M98.92 71.25L107.82 44.67C108.547 42.1033 107.773 40.4967 105.5 39.85C103.22 39.2033 101.717 40.1633 100.99 42.73L94.59 70.02C94.13 71.6267 94.6233 72.6333 96.07 73.04C97.51 73.4533 98.46 72.8567 98.92 71.25Z',
-  'M104.4 73.56L116.89 48.46C117.963 46.02 117.417 44.3233 115.25 43.37C113.083 42.4167 111.463 43.16 110.39 45.6L100.29 71.75C99.6167 73.27 99.9667 74.3333 101.34 74.94C102.713 75.5467 103.733 75.0867 104.4 73.56Z',
-  'M109.52 76.61L125.35 53.47C126.75 51.2033 126.443 49.4467 124.43 48.2C122.417 46.96 120.71 47.4733 119.31 49.74L105.69 74.24C104.817 75.66 105.017 76.7633 106.29 77.55C107.57 78.3367 108.647 78.0233 109.52 76.61Z',
-  'M114.17 80.33L133.04 59.6C134.74 57.5467 134.677 55.7633 132.85 54.25C131.03 52.7433 129.27 53.0167 127.57 55.07L110.7 77.46C109.64 78.74 109.687 79.86 110.84 80.82C111.993 81.7733 113.103 81.61 114.17 80.33Z',
-  'M118.26 84.65L139.81 66.72C141.777 64.9267 141.96 63.1567 140.36 61.41C138.767 59.6567 136.987 59.68 135.02 61.48L115.22 81.33C113.993 82.4567 113.887 83.5733 114.9 84.68C115.907 85.7867 117.027 85.7767 118.26 84.65Z',
-  'M121.71 89.5L145.53 74.72C147.723 73.2067 148.15 71.4767 146.81 69.53C145.47 67.5767 143.703 67.3567 141.51 68.87L119.17 85.79C117.797 86.7367 117.533 87.8267 118.38 89.06C119.227 90.3 120.337 90.4467 121.71 89.5Z',
-  'M124.47 94.78L150.09 83.42C152.477 82.2333 153.14 80.58 152.08 78.46C151.027 76.3467 149.307 75.8833 146.92 77.07L122.45 90.76C120.963 91.5067 120.553 92.55 121.22 93.89C121.893 95.23 122.977 95.5267 124.47 94.78Z',
-  'M126.46 100.39L153.41 92.68C155.937 91.8267 156.823 90.28 156.07 88.04C155.31 85.7933 153.667 85.0967 151.14 85.95L125.03 96.13C123.45 96.6633 122.9 97.64 123.38 99.06C123.86 100.48 124.887 100.923 126.46 100.39Z',
-  'M127.67 106.22L155.42 102.3C158.04 101.807 159.13 100.397 158.69 98.07C158.257 95.7433 156.727 94.8267 154.1 95.32L126.83 101.8C125.197 102.113 124.52 103.007 124.8 104.48C125.073 105.953 126.03 106.533 127.67 106.22Z',
-  'M128.06 112.17L156.09 112.11C158.75 111.977 160.023 110.73 159.91 108.37C159.797 106.003 158.407 104.887 155.74 105.02L127.84 107.67C126.173 107.75 125.377 108.54 125.45 110.04C125.523 111.54 126.393 112.25 128.06 112.17Z',
-];
 
 export function DashboardPage({
   farms,
@@ -90,12 +70,6 @@ export function DashboardPage({
 }: DashboardPageProps) {
   const [unit, setUnit] = useState<'C' | 'F'>('C');
 
-  const handleFarmSelect = (farmId: string) => {
-    if (farmId) {
-      void onSelectFarm(farmId);
-    }
-  };
-
   const primaryFarm = farms.find((f) => f.id === selectedFarmId) ?? farms[0];
   const farmCycles = primaryFarm
     ? cycles.filter((c) => c.farm_id === primaryFarm.id)
@@ -107,553 +81,633 @@ export function DashboardPage({
   const todayWeather = weather[0];
 
   const selectedArea = primaryFarm ? Number(primaryFarm.area_hectares || 0) : 0;
+  const areaSqm = Math.round(selectedArea * 10000);
   const totalEstimated = farmTasks
     .filter((t) => t.status !== 'cancelled')
     .reduce((sum, t) => sum + t.estimated_cost, 0);
   const totalActual = farmTasks.reduce((sum, t) => sum + (t.actual_cost ?? 0), 0);
-  const remainingBudget = Math.max(0, totalBudget - totalEstimated);
+  const plannedPending = Math.max(0, totalEstimated - totalActual);
+  const remainingBudget = totalBudget - totalEstimated;
 
-  const actualPct = totalBudget > 0 ? Math.round((totalActual / totalBudget) * 100) : 0;
+  const actualPct =
+    totalBudget > 0 ? Math.min(100, Math.round((totalActual / totalBudget) * 100)) : 0;
   const plannedPct =
-    totalBudget > 0 ? Math.round(((totalEstimated - totalActual) / totalBudget) * 100) : 0;
+    totalBudget > 0
+      ? Math.min(100 - actualPct, Math.round((plannedPending / totalBudget) * 100))
+      : 0;
   const remainPct = Math.max(0, 100 - actualPct - plannedPct);
 
+  const completedCount = farmTasks.filter((t) => t.status === 'completed').length;
+  const scheduleReadinessPct =
+    farmTasks.length > 0
+      ? Math.round(
+          ((farmTasks.length -
+            farmTasks.filter((t) => t.status === 'cancelled').length) /
+            farmTasks.length) *
+            (remainingBudget >= 0 ? 94 : 68)
+        )
+      : 0;
+
   const convertTemp = (c: number) => (unit === 'C' ? c : Math.round((c * 9) / 5 + 32));
+  const currentTemp = todayWeather
+    ? convertTemp(todayWeather.currentTemp ?? todayWeather.tempMax)
+    : null;
+  const tempArcPct =
+    todayWeather && currentTemp !== null
+      ? Math.min(100, Math.max(15, Math.round(((todayWeather.currentTemp ?? todayWeather.tempMax) / 40) * 100)))
+      : 50;
+
   const currentStageLabel = activeCycle
     ? GROWTH_STAGES.find((s) => s.key === activeCycle.current_growth_stage)?.label ?? 'Vegetatif'
     : 'Belum Ada Siklus';
 
-  const chartData = farmTasks.map((t) => ({
-    name: t.title.split(' ').slice(0, 2).join(' '),
-    estimasi: Math.round(t.estimated_cost / 1000),
-  }));
-  const highlightTask = chartData[2] ?? chartData[0];
+  const upcomingTasks = farmTasks
+    .filter((t) => t.status !== 'completed' && t.status !== 'cancelled')
+    .slice(0, 2);
 
-  const actualSegs = Math.round((actualPct / 100) * GAUGE_RAYS.length);
-  const plannedSegs = Math.round((plannedPct / 100) * GAUGE_RAYS.length);
+  const rainyRiskCount = weather.filter((w) => w.precipitationMm >= 15).length;
 
-  const getRayFill = (idx: number) => {
-    if (idx < actualSegs) return '#0EA5E9';
-    if (idx < actualSegs + plannedSegs) return '#8B5CF6';
-    return '#22C55E';
-  };
+  const now = new Date();
+  const dayNumber = String(now.getDate()).padStart(2, '0');
+  const monthName = now.toLocaleDateString('id-ID', { month: 'long' });
+
+  const mapCenter: [number, number] = primaryFarm
+    ? [primaryFarm.latitude, primaryFarm.longitude]
+    : [-6.3227, 107.3376];
+
+  const totalTicks = 34;
+  const optimizedRatio =
+    totalBudget > 0 ? Math.max(0.15, Math.min(1, 1 - totalEstimated / (totalBudget * 1.15))) : 0.5;
+  const activeTicks = Math.round(optimizedRatio * totalTicks);
+
+  // Bar proportions for Budget Comparison card (matching AgriVision 612 vs 600 bars)
+  const budgetBarHeightPct =
+    totalBudget > 0 || totalEstimated > 0
+      ? Math.max(35, Math.min(100, Math.round((totalBudget / Math.max(totalBudget, totalEstimated, 1)) * 100)))
+      : 50;
+  const estBarHeightPct =
+    totalBudget > 0 || totalEstimated > 0
+      ? Math.max(35, Math.min(100, Math.round((totalEstimated / Math.max(totalBudget, totalEstimated, 1)) * 100)))
+      : 45;
+
+  if (isLoading) {
+    return (
+      <div className="space-y-4 animate-pulse">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="lg:col-span-5 space-y-4">
+            <div className="h-36 bg-white rounded-2xl border border-[#e5e7eb]" />
+            <div className="grid grid-cols-2 gap-3.5">
+              <div className="h-28 bg-white rounded-2xl border border-[#e5e7eb]" />
+              <div className="h-28 bg-white rounded-2xl border border-[#e5e7eb]" />
+              <div className="h-32 bg-white rounded-2xl border border-[#e5e7eb]" />
+              <div className="h-32 bg-white rounded-2xl border border-[#e5e7eb]" />
+            </div>
+            <div className="h-36 bg-white rounded-2xl border border-[#e5e7eb]" />
+          </div>
+          <div className="lg:col-span-7 space-y-4">
+            <div className="h-[300px] bg-slate-200 rounded-2xl border border-[#e5e7eb]" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="h-52 bg-white rounded-2xl border border-[#e5e7eb]" />
+              <div className="h-52 bg-white rounded-2xl border border-[#e5e7eb]" />
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-5">
-      {/* Header Row */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-[22px] font-semibold text-[#101318] tracking-tight">
-            Selamat Pagi !
-          </h1>
-          <p className="text-xs text-[#64758c] mt-0.5">
-            Optimalkan Pengelolaan Budidaya Padi dengan AI Agent &amp; Data Real-Time
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <select
-            value={selectedFarmId}
-            onChange={(e) => handleFarmSelect(e.target.value)}
-            disabled={farms.length === 0}
-            className="h-9 px-3 bg-white border border-[#e0e8f0] rounded-md text-xs font-medium text-[#101318] disabled:opacity-60"
-          >
-            {farms.length === 0 ? (
-              <option value="">Belum Ada Lahan</option>
-            ) : (
-              farms.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))
-            )}
-          </select>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('schedule')}
-            className="h-9 px-3.5 bg-white border border-[#e0e8f0] rounded-md text-xs font-medium text-[#101318] inline-flex items-center gap-2 hover:bg-[#f8fafc] transition-colors"
-          >
-            <Calendar className="w-3.5 h-3.5 text-[#101318]" />
-            <span>Siklus Ini</span>
-            <ChevronDown className="w-3.5 h-3.5 text-[#64758c]" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('assistant')}
-            className="h-9 px-4 bg-[#16a34a] rounded-md text-xs font-medium text-white inline-flex items-center gap-2 hover:bg-[#15803d] transition-colors"
-          >
-            <span>Evaluasi AI</span>
-            <Bot className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {/* Row 1: Weather (4 cols) + Tapered Radial Gauge (4 cols) + 2 Stacked KPI Cards (4 cols) */}
-      {isLoading ? (
-        <div className="space-y-4 animate-pulse">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-4 h-[210px] bg-white rounded-xl border border-[#e0e8f0] p-5 space-y-4">
-              <div className="h-6 w-28 bg-slate-200 rounded-full" />
-              <div className="h-10 w-24 bg-slate-200 rounded-lg mt-6" />
-              <div className="h-4 w-40 bg-slate-100 rounded" />
-            </div>
-            <div className="lg:col-span-4 h-[210px] bg-white rounded-xl border border-[#e0e8f0] p-5 space-y-4">
-              <div className="h-5 w-36 bg-slate-200 rounded" />
-              <div className="h-24 w-40 bg-slate-100 rounded-xl mx-auto" />
-            </div>
-            <div className="lg:col-span-4 flex flex-col gap-4">
-              <div className="flex-1 bg-white rounded-xl border border-[#e0e8f0] p-4 space-y-2">
-                <div className="h-4 w-28 bg-slate-200 rounded" />
-                <div className="h-6 w-32 bg-slate-100 rounded" />
-              </div>
-              <div className="flex-1 bg-white rounded-xl border border-[#e0e8f0] p-4 space-y-2">
-                <div className="h-4 w-28 bg-slate-200 rounded" />
-                <div className="h-6 w-32 bg-slate-100 rounded" />
-              </div>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-7 h-72 bg-white rounded-xl border border-[#e0e8f0] p-5">
-              <div className="h-5 w-48 bg-slate-200 rounded mb-4" />
-              <div className="h-48 w-full bg-slate-100 rounded-lg" />
-            </div>
-            <div className="lg:col-span-5 h-72 bg-slate-200/70 rounded-xl border border-[#e0e8f0]" />
-          </div>
-        </div>
-      ) : (
-      <>
+    <div className="space-y-4">
+      {/* Main AgriVision Bento Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Card 1: Weather Card */}
-        <div className="lg:col-span-4 bg-white rounded-xl border border-[#e0e8f0] p-5 flex flex-col justify-between min-h-[210px]">
-          <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#16a34a] text-white text-xs font-medium">
-              <MapPin className="w-3.5 h-3.5" />
-              {primaryFarm?.location_name.split(',')[0] ?? 'Belum Ada Lahan'}
-            </span>
-
-            <div className="inline-flex items-center bg-[#e2e8f0] rounded-full p-0.5">
-              <button
-                type="button"
-                onClick={() => setUnit('C')}
-                className={`w-7 h-6 rounded-full text-xs font-medium transition-colors ${
-                  unit === 'C' ? 'bg-[#16a34a] text-white' : 'text-[#101318]'
-                }`}
-              >
-                C
-              </button>
-              <button
-                type="button"
-                onClick={() => setUnit('F')}
-                className={`w-7 h-6 rounded-full text-xs font-medium transition-colors ${
-                  unit === 'F' ? 'bg-[#16a34a] text-white' : 'text-[#101318]'
-                }`}
-              >
-                F
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-end justify-between mt-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <p className="text-lg font-medium text-[#101318]">{todayWeather?.dayName ?? 'Hari Ini'}</p>
-                <Cloud className="w-5 h-5 text-[#cbd5e1]" />
-              </div>
-              <p className="text-xs text-[#64758c] mt-0.5">{todayWeather?.date ?? '-'}</p>
-              <p className="text-[28px] font-semibold text-[#101318] leading-none mt-4">
-                {todayWeather
-                  ? `${convertTemp(todayWeather.currentTemp ?? todayWeather.tempMax)}° ${unit}`
-                  : `--° ${unit}`}
-              </p>
-              <p className="text-xs font-medium text-[#101318] mt-2">
-                {todayWeather
-                  ? `Maks:${convertTemp(todayWeather.tempMax)} Min: ${convertTemp(todayWeather.tempMin)}`
-                  : 'Tambahkan lahan untuk cuaca'}
-              </p>
-            </div>
-
-            <div className="text-right flex flex-col items-end">
-              <svg viewBox="0 0 84 64" className="w-20 h-16 -mr-1 mb-1">
-                <circle cx="54" cy="24" r="14" fill="#fbbf24" />
-                <path
-                  d="M20 49h38a10 10 0 0 0 1.5-19.9A14 14 0 0 0 32 25a12 12 0 0 0-12 12 12 12 0 0 0 0 12z"
-                  fill="#e2e8f0"
-                />
-                <path
-                  d="M24 49h34a9 9 0 0 0 1.2-17.9A12 12 0 0 0 35 28a10 10 0 0 0-11 10 10 10 0 0 0 0 11z"
-                  fill="#f8fafc"
-                />
-              </svg>
-              <p className="text-base font-medium text-[#101318]">{todayWeather?.condition}</p>
-              <p className="text-xs font-medium text-[#101318] mt-1">
-                Terasa {convertTemp(todayWeather?.feelsLike ?? 30)}°
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Card 2: Exact Figma Tapered-Ray Radial Gauge */}
-        <div className="lg:col-span-4 bg-white rounded-xl border border-[#e0e8f0] p-5 flex flex-col justify-between min-h-[210px]">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-[#101318]">Ringkasan Anggaran</h2>
-            <button
-              type="button"
-              onClick={() => onNavigate('budget')}
-              className="h-7 px-2.5 bg-white border border-[#d6e2ef] rounded-md text-[11px] font-medium text-[#101318] inline-flex items-center gap-1 hover:bg-[#f8fafc]"
-            >
-              <span>Siklus</span>
-              <ChevronDown className="w-3 h-3 text-[#64758c]" />
-            </button>
-          </div>
-
-          <div className="relative flex flex-col items-center justify-center">
-            <svg viewBox="0 28 170 90" className="w-full max-w-[235px] h-auto overflow-visible">
-              {GAUGE_RAYS.map((d, idx) => (
-                <path key={idx} d={d} fill={getRayFill(idx)} />
-              ))}
-            </svg>
-            <div className="absolute bottom-0 text-center">
-              <p className="text-[17px] font-semibold text-[#101318] leading-tight">
-                {formatRupiah(totalBudget)}
-              </p>
-              <p className="text-[10px] text-[#64758c]">Total Anggaran</p>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-center gap-3.5 text-[11px] font-medium text-[#101318] pt-1">
-            <span className="inline-flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-[#0EA5E9]" />
-              Aktual: {actualPct}%
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-[#8B5CF6]" />
-              Rencana: {plannedPct}%
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-[#22C55E]" />
-              Sisa: {remainPct}%
-            </span>
-          </div>
-        </div>
-
-        {/* Card 3 & 4: Stacked KPI Cards */}
-        <div className="lg:col-span-4 flex flex-col gap-4">
-          <div className="bg-white rounded-xl border border-[#e0e8f0] p-4 flex items-start justify-between flex-1">
-            <div>
-              <div className="flex items-center gap-1.5">
-                <p className="text-xs font-medium text-[#101318]">Luas Lahan Terpilih</p>
-                <Info className="w-3.5 h-3.5 text-[#8395ac]" />
-              </div>
-              <p className="text-xl font-semibold text-[#101318] mt-1.5">
-                {selectedArea.toFixed(2)} hektare
-              </p>
-              <p className="text-[11px] mt-1">
-                <span className="font-medium text-[#16a34a]">{farms.length} Lahan</span>{' '}
-                <span className="text-[#64758c]">terdaftar aktif</span>
-              </p>
-            </div>
-            <div className="w-9 h-9 rounded-full bg-[#16a34a] text-white flex items-center justify-center shadow-xs">
-              <Sprout className="w-4.5 h-4.5" />
-            </div>
-          </div>
-
-          <div className="bg-white rounded-xl border border-[#e0e8f0] p-4 flex items-start justify-between flex-1">
-            <div>
-              <div className="flex items-center gap-1.5">
-                <p className="text-xs font-medium text-[#101318]">Sisa Anggaran</p>
-                <Info className="w-3.5 h-3.5 text-[#8395ac]" />
-              </div>
-              <p className="text-xl font-semibold text-[#101318] mt-1.5">
-                {formatRupiah(remainingBudget)}
-              </p>
-              <p className="text-[11px] mt-1">
-                <span className="font-medium text-[#16a34a]">{remainPct}%</span>{' '}
-                <span className="text-[#64758c]">tersedia untuk adaptasi</span>
-              </p>
-            </div>
-            <div className="w-9 h-9 rounded-full bg-[#8b5cf6] text-white flex items-center justify-center shadow-xs">
-              <Wallet className="w-4.5 h-4.5" />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Row 2: Area Chart with Permanent Floating Green Callout + Visual Field Card */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-7 bg-white rounded-xl border border-[#e0e8f0] p-5 relative">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-            <h2 className="text-sm font-semibold text-[#101318]">
-              Analisis Biaya Kegiatan (Ribu Rp)
-            </h2>
-            <div className="flex items-center gap-2">
-              <span className="h-7 px-2.5 bg-white border border-[#d6e2ef] rounded-md text-[11px] font-medium text-[#101318] inline-flex items-center gap-1">
-                {activeCycle?.variety ?? 'Belum Ada Siklus'}
-              </span>
-              <span className="h-7 px-2.5 bg-white border border-[#d6e2ef] rounded-md text-[11px] font-medium text-[#101318] inline-flex items-center gap-1">
-                {activeCycle?.planting_date ? activeCycle.planting_date.slice(0, 4) : new Date().getFullYear()}
-              </span>
-            </div>
-          </div>
-
-          <div className="relative h-52 w-full">
-            {/* Permanent Floating Green Callout Pill (matching Figma "Yield 300T") */}
-            {highlightTask && (
-              <div className="hidden sm:flex flex-col items-center absolute left-1/2 -translate-x-1/2 top-2 z-10 pointer-events-none">
-                <div className="bg-[#16a34a] text-white rounded-md px-3 py-1.5 text-center shadow-sm">
-                  <p className="text-[10px] text-emerald-100 leading-none">{highlightTask.name}</p>
-                  <p className="text-xs font-semibold mt-0.5 leading-none">
-                    Rp{highlightTask.estimasi}rb
-                  </p>
+        {/* LEFT COLUMN (5 cols) */}
+        <div className="lg:col-span-5 flex flex-col gap-3.5">
+          {/* Card 1: Schedule (Date + 2 Upcoming Tasks) */}
+          <div className="bg-white rounded-2xl border border-[#e5e7eb] p-4 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
+            <div className="grid grid-cols-12 gap-3 items-stretch">
+              <div className="col-span-5 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#111827]" />
+                    <span className="text-sm font-semibold text-[#111827]">Jadwal</span>
+                  </div>
+                  <p className="text-[11px] text-[#6b7280] mt-0.5">Kegiatan Terdekat</p>
                 </div>
-                <div className="w-0 h-0 border-l-[5px] border-r-[5px] border-t-[6px] border-l-transparent border-r-transparent border-t-[#16a34a]" />
+
+                <div className="flex items-baseline gap-1.5 pt-3">
+                  <span className="text-[38px] font-medium text-[#111827] leading-none tracking-tight">
+                    {dayNumber}
+                  </span>
+                  <span className="text-xs text-[#6b7280]">{monthName}</span>
+                </div>
               </div>
-            )}
 
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartData} margin={{ top: 18, right: 10, left: -15, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="agrovanaGreen" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#16a34a" stopOpacity={0.16} />
-                    <stop offset="95%" stopColor="#16a34a" stopOpacity={0.0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e1eaf3" vertical={false} />
-                <XAxis
-                  dataKey="name"
-                  tick={{ fontSize: 11, fill: '#64758c' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  tick={{ fontSize: 11, fill: '#64758c' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                {highlightTask && (
-                  <ReferenceLine
-                    x={highlightTask.name}
-                    stroke="#16a34a"
-                    strokeDasharray="3 3"
-                  />
+              <div className="col-span-7 flex flex-col justify-center gap-2">
+                {upcomingTasks.length === 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('schedule')}
+                    className="p-3 rounded-xl bg-[#f4f6f8] text-left text-xs text-[#6b7280] hover:bg-[#ebeff2] transition-colors"
+                  >
+                    Belum ada kegiatan terjadwal. Klik untuk tambah.
+                  </button>
+                ) : (
+                  upcomingTasks.map((task) => (
+                    <button
+                      key={task.id}
+                      type="button"
+                      onClick={() => onNavigate('schedule')}
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#f4f6f8] hover:bg-[#ebeff2] transition-colors flex items-center justify-between gap-2 text-left"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium text-[#111827] truncate">
+                          {task.title}
+                        </p>
+                        <p className="text-[10px] text-[#6b7280]">{task.scheduled_date}</p>
+                      </div>
+                      <span
+                        className={`shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-medium text-white ${
+                          task.status === 'rescheduled' ? 'bg-[#e86f38]' : 'bg-[#2e9d5b]'
+                        }`}
+                      >
+                        {task.status === 'rescheduled' ? 'Revisi' : 'Aktif'}
+                      </span>
+                    </button>
+                  ))
                 )}
-                <Tooltip
-                  cursor={{ stroke: '#16a34a', strokeDasharray: '4 4' }}
-                  contentStyle={{
-                    backgroundColor: '#16a34a',
-                    border: 'none',
-                    borderRadius: '6px',
-                    color: '#fff',
-                    fontSize: '11px',
-                  }}
-                  itemStyle={{ color: '#fff' }}
-                  labelStyle={{ color: '#dcfce7' }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="estimasi"
-                  name="Biaya (rb)"
-                  stroke="#16a34a"
-                  strokeWidth={2}
-                  fill="url(#agrovanaGreen)"
-                  dot={{ r: 4, fill: '#ffffff', stroke: '#16a34a', strokeWidth: 2 }}
-                  activeDot={{ r: 5.5, fill: '#ffffff', stroke: '#16a34a', strokeWidth: 2.5 }}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+              </div>
+            </div>
           </div>
-        </div>
 
-        {/* Visual Rice Field Card with Rich Sunset Illustration & Floating White Card */}
-        <div className="lg:col-span-5 relative rounded-xl overflow-hidden border border-[#e0e8f0] min-h-[265px] flex flex-col justify-end p-3.5">
-          <svg
-            viewBox="0 0 400 260"
-            preserveAspectRatio="none"
-            className="absolute inset-0 w-full h-full"
-          >
-            <defs>
-              <linearGradient id="skyWarm" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#fde68a" />
-                <stop offset="38%" stopColor="#fdba74" />
-                <stop offset="72%" stopColor="#f97316" stopOpacity="0.45" />
-                <stop offset="100%" stopColor="#166534" />
-              </linearGradient>
-              <linearGradient id="fieldLush" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#4d7c0f" />
-                <stop offset="50%" stopColor="#15803d" />
-                <stop offset="100%" stopColor="#14532d" />
-              </linearGradient>
-            </defs>
-            <rect width="400" height="260" fill="url(#skyWarm)" />
-            <circle cx="295" cy="48" r="28" fill="#fef08a" opacity="0.7" />
-            {/* Distant Barn Silhouette */}
-            <path d="M58 106 L74 96 L90 106 L90 116 L58 116 Z" fill="#431407" opacity="0.55" />
-            {/* Layered Rice Terraces */}
-            <path d="M0 115 Q120 102 250 113 T400 108 L400 260 L0 260 Z" fill="url(#fieldLush)" />
-            <path d="M0 135 Q160 120 400 138 L400 260 L0 260 Z" fill="#16a34a" opacity="0.5" />
-            <path d="M0 165 Q210 150 400 170 L400 260 L0 260 Z" fill="#15803d" opacity="0.75" />
-            {/* Rice Stalk Rows */}
-            <path
-              d="M0 140 L400 150 M0 155 L400 168 M0 175 L400 192"
-              stroke="#84cc16"
-              strokeWidth="1.2"
-              strokeDasharray="6 6"
-              opacity="0.45"
-            />
-          </svg>
+          {/* Row 2: 2 Clean KPI Cards (Total Cultivated Area & Active Farms) */}
+          <div className="grid grid-cols-2 gap-3.5">
+            <div className="bg-white rounded-2xl border border-[#e5e7eb] p-4 shadow-[0_1px_2px_rgba(0,0,0,0.02)] flex flex-col justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="w-8 h-8 rounded-full bg-[#eef5f0] text-[#2e9d5b] flex items-center justify-center shrink-0">
+                  <Sprout className="w-4 h-4" />
+                </span>
+                <p className="text-xs font-medium text-[#374151] leading-tight">
+                  Luas Lahan Terpilih
+                </p>
+              </div>
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-2xl font-semibold text-[#111827]">
+                  {selectedArea.toFixed(2)}
+                </span>
+                <span className="text-xs text-[#6b7280]">Hektare</span>
+              </div>
+            </div>
 
-          {/* Floating White Details Card */}
-          <div className="relative z-10 bg-white rounded-xl p-3.5 shadow-sm space-y-2.5">
+            <div className="bg-white rounded-2xl border border-[#e5e7eb] p-4 shadow-[0_1px_2px_rgba(0,0,0,0.02)] flex flex-col justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="w-8 h-8 rounded-full bg-[#eef5f0] text-[#2e9d5b] flex items-center justify-center shrink-0">
+                  <MapPin className="w-4 h-4" />
+                </span>
+                <p className="text-xs font-medium text-[#374151] leading-tight">
+                  Lahan Terdaftar
+                </p>
+              </div>
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-2xl font-semibold text-[#111827]">
+                  {String(farms.length).padStart(2, '0')}
+                </span>
+                <span className="text-xs text-[#6b7280]">Lokasi</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Row 3: Climate Overview Arc Gauge & Schedule Efficiency */}
+          <div className="grid grid-cols-2 gap-3.5">
+            {/* Climate Overview Semi-Circle Gauge */}
+            <div className="bg-white rounded-2xl border border-[#e5e7eb] p-4 shadow-[0_1px_2px_rgba(0,0,0,0.02)] flex flex-col justify-between">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-[#111827]">Iklim Lahan</span>
+                <button
+                  type="button"
+                  onClick={() => setUnit((u) => (u === 'C' ? 'F' : 'C'))}
+                  className="text-[10px] font-medium text-[#6b7280] hover:text-[#111827]"
+                >
+                  °{unit}
+                </button>
+              </div>
+
+              {/* Semi-circular green arc */}
+              <div className="relative flex flex-col items-center pt-2">
+                <svg viewBox="0 0 120 68" className="w-28 h-16">
+                  <path
+                    d="M 12 60 A 48 48 0 0 1 108 60"
+                    fill="none"
+                    stroke="#e5e7eb"
+                    strokeWidth="6"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M 12 60 A 48 48 0 0 1 108 60"
+                    fill="none"
+                    stroke="#2e9d5b"
+                    strokeWidth="6"
+                    strokeLinecap="round"
+                    strokeDasharray={`${Math.round((tempArcPct / 100) * 151)} 151`}
+                  />
+                </svg>
+                <p className="text-xl font-semibold text-[#111827] -mt-7">
+                  {currentTemp !== null ? `${currentTemp}°` : '--°'}
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between text-[10px] text-[#6b7280] pt-2">
+                <span>{todayWeather ? `${todayWeather.humidity}% Lembap` : '-'}</span>
+                <span>{todayWeather ? `${todayWeather.precipitationMm}mm` : '-'}</span>
+              </div>
+            </div>
+
+            {/* Schedule & Budget Efficiency */}
+            <div className="bg-white rounded-2xl border border-[#e5e7eb] p-4 shadow-[0_1px_2px_rgba(0,0,0,0.02)] flex flex-col justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="w-8 h-8 rounded-full bg-[#eef5f0] text-[#2e9d5b] flex items-center justify-center shrink-0">
+                  <TrendingUp className="w-4 h-4" />
+                </span>
+                <p className="text-xs font-medium text-[#374151] leading-tight">
+                  Kesiapan Siklus
+                </p>
+              </div>
+              <div>
+                <p className="text-2xl font-semibold text-[#111827]">
+                  {scheduleReadinessPct}%
+                </p>
+                <p className="text-[11px] text-[#6b7280] mt-0.5">
+                  {completedCount}/{farmTasks.length} kegiatan selesai
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 4: Farm Resource Usage (Budget Breakdown + Green Gradient Vertical Ticks) */}
+          <div className="bg-white rounded-2xl border border-[#e5e7eb] p-4 shadow-[0_1px_2px_rgba(0,0,0,0.02)] space-y-3">
             <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-[#111827]">
+                  Penggunaan Anggaran Siklus
+                </h2>
+                <p className="text-[11px] text-[#6b7280]">
+                  {activeCycle
+                    ? `${activeCycle.variety} · Fase ${currentStageLabel}`
+                    : 'Belum ada siklus aktif'}
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => onNavigate('farms')}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#101318]"
+                onClick={() => onNavigate('budget')}
+                className="p-1.5 rounded-lg text-[#6b7280] hover:bg-[#f4f6f8] hover:text-[#111827]"
+                title="Buka Anggaran Tani"
               >
-                <span>{primaryFarm?.name ?? 'Belum Ada Lahan'}</span>
-                <ChevronDown className="w-3.5 h-3.5 text-[#64758c]" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onNavigate('schedule')}
-                className="h-7 px-2.5 bg-white border border-[#d6e2ef] rounded-md text-[11px] font-medium text-[#101318] inline-flex items-center gap-1 hover:bg-[#f8fafc]"
-              >
-                <span>Detail</span>
-                <ChevronRight className="w-3 h-3 text-[#64758c]" />
+                <RefreshCw className="w-3.5 h-3.5" />
               </button>
             </div>
 
             <div className="grid grid-cols-3 gap-2">
-              <div className="p-2 rounded-md border border-[#d6e2ef] bg-white">
-                <p className="text-[10px] text-[#64758c]">Fase Tumbuh</p>
-                <p className="text-[11px] font-semibold text-[#101318] mt-0.5 truncate">
-                  {currentStageLabel}
-                </p>
+              <div>
+                <p className="text-lg font-semibold text-[#111827]">{actualPct}%</p>
+                <p className="text-[10px] text-[#6b7280]">Realisasi Aktual</p>
               </div>
-              <div className="p-2 rounded-md border border-[#d6e2ef] bg-white">
-                <p className="text-[10px] text-[#64758c]">Tanggal Tanam</p>
-                <p className="text-[11px] font-semibold text-[#101318] mt-0.5">
-                  {activeCycle?.planting_date ?? '-'}
-                </p>
+              <div>
+                <p className="text-lg font-semibold text-[#111827]">{plannedPct}%</p>
+                <p className="text-[10px] text-[#6b7280]">Rencana Pending</p>
               </div>
-              <div className="p-2 rounded-md border border-[#d6e2ef] bg-white">
-                <p className="text-[10px] text-[#64758c]">Varietas</p>
-                <p className="text-[11px] font-semibold text-[#101318] mt-0.5 truncate">
-                  {activeCycle?.variety ?? '-'}
-                </p>
+              <div>
+                <p className="text-lg font-semibold text-[#111827]">{remainPct}%</p>
+                <p className="text-[10px] text-[#6b7280]">Sisa Cadangan</p>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 pt-1">
+              <div className="flex items-center justify-between text-[10px] text-[#6b7280]">
+                <span>Padat Biaya</span>
+                <span>Optimal</span>
+              </div>
+              <div className="flex items-center gap-[3px] h-7">
+                {Array.from({ length: totalTicks }).map((_, idx) => {
+                  const active = idx < activeTicks;
+                  const opacity = active ? 0.32 + (idx / totalTicks) * 0.68 : 1;
+                  return (
+                    <span
+                      key={idx}
+                      className={`flex-1 h-full rounded-[2px] ${
+                        active ? 'bg-[#2e9d5b]' : 'bg-[#e5e7eb]'
+                      }`}
+                      style={active ? { opacity } : undefined}
+                    />
+                  );
+                })}
               </div>
             </div>
           </div>
         </div>
-      </div>
 
-      {/* Row 3: Task Management Table + AI Agent Summary */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-8 bg-white rounded-xl border border-[#e0e8f0] p-5 space-y-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-[#101318]">Manajemen Kegiatan</h2>
-            <div className="flex items-center gap-2">
+        {/* RIGHT COLUMN (7 cols) */}
+        <div className="lg:col-span-7 flex flex-col gap-3.5">
+          {/* Top: Satellite Farm Map with Floating Glass Telemetry */}
+          <div className="relative rounded-2xl overflow-hidden border border-[#e5e7eb] h-[310px] bg-[#1f2937]">
+            <MapContainer
+              center={mapCenter}
+              zoom={15}
+              scrollWheelZoom={false}
+              zoomControl={false}
+              className="h-full w-full z-0"
+            >
+              <TileLayer
+                attribution="Tiles &copy; Esri"
+                url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+              />
+              <MapCenterUpdater center={mapCenter} />
+              {primaryFarm && (
+                <>
+                  <Circle
+                    center={mapCenter}
+                    radius={Math.max(70, Math.sqrt(areaSqm) * 0.6)}
+                    pathOptions={{
+                      color: '#4ade80',
+                      weight: 2,
+                      fillColor: '#2e9d5b',
+                      fillOpacity: 0.24,
+                    }}
+                  />
+                  <Marker position={mapCenter} icon={agriPinIcon} />
+                </>
+              )}
+            </MapContainer>
+
+            {/* Top-Left Circular Glass Action Buttons (Matching Reference) */}
+            <div className="absolute top-3.5 left-3.5 z-[400] flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => onNavigate('schedule')}
-                className="h-7 px-3 bg-[#16a34a] text-white rounded-md text-[11px] font-medium inline-flex items-center gap-1.5 hover:bg-[#15803d]"
+                onClick={() => onNavigate('farms')}
+                title="Kelola Lahan"
+                className="w-8 h-8 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-md text-white flex items-center justify-center transition-colors"
               >
-                <span>Tambah Tugas</span>
-                <Plus className="w-3 h-3" />
+                <Layers className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('weather')}
+                title="Pantau Cuaca"
+                className="w-8 h-8 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-md text-white flex items-center justify-center transition-colors"
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('schedule')}
-                className="h-7 px-3 bg-white border border-[#d6e2ef] text-[#101318] rounded-md text-[11px] font-medium inline-flex items-center gap-1 hover:bg-[#f8fafc]"
+                title="Jadwal & Siklus"
+                className="w-8 h-8 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-md text-white flex items-center justify-center transition-colors"
               >
-                <span>Lihat Semua</span>
-                <ChevronRight className="w-3 h-3 text-[#64758c]" />
+                <Search className="w-3.5 h-3.5" />
               </button>
             </div>
-          </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="bg-[#f8fafc] text-[#64758c]">
-                  <th className="py-2.5 px-3 font-medium rounded-l-md">Nama Kegiatan</th>
-                  <th className="py-2.5 px-3 font-medium">Estimasi Biaya</th>
-                  <th className="py-2.5 px-3 font-medium">Tanggal</th>
-                  <th className="py-2.5 px-3 font-medium rounded-r-md">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#e0e8f0]">
-                {farmTasks.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="py-6 text-center text-xs text-[#64758c]">
-                      Belum ada kegiatan terjadwal untuk lahan ini.
-                    </td>
-                  </tr>
+            {/* Top-Right Farm Switcher Pill */}
+            <div className="absolute top-3.5 right-3.5 z-[400]">
+              <select
+                value={selectedFarmId}
+                onChange={(e) => e.target.value && void onSelectFarm(e.target.value)}
+                disabled={farms.length === 0}
+                className="h-8 px-3 rounded-full bg-black/50 backdrop-blur-md text-white text-xs font-medium border border-white/20 focus:outline-none disabled:opacity-60"
+              >
+                {farms.length === 0 ? (
+                  <option value="" className="text-[#111827]">
+                    Belum Ada Lahan
+                  </option>
                 ) : (
-                  farmTasks.slice(0, 3).map((task) => (
-                    <tr key={task.id} className="hover:bg-[#f8fafc]">
-                      <td className="py-3 px-3 font-medium text-[#101318]">{task.title}</td>
-                      <td className="py-3 px-3 text-[#101318]">
-                        {formatRupiah(task.estimated_cost)}
-                      </td>
-                      <td className="py-3 px-3 text-[#64758c]">{task.scheduled_date}</td>
-                      <td className="py-3 px-3 text-[#101318]">
-                        {task.status === 'completed'
-                          ? 'Selesai'
-                          : task.status === 'rescheduled'
-                          ? 'Dijadwal Ulang'
-                          : 'Pending'}
-                      </td>
-                    </tr>
+                  farms.map((f) => (
+                    <option key={f.id} value={f.id} className="text-[#111827]">
+                      {f.name}
+                    </option>
                   ))
                 )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div className="lg:col-span-4 bg-white rounded-xl border border-[#e0e8f0] p-5 flex flex-col justify-between">
-          <h2 className="text-sm font-semibold text-[#101318] mb-2">Ringkasan AI Agent</h2>
-
-          <div className="divide-y divide-[#e2e8f0]">
-            <div className="py-3 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-full bg-[#edfdf4] text-[#16a34a] flex items-center justify-center shrink-0">
-                  <Wrench className="w-4 h-4" />
-                </div>
-                <span className="text-xs font-medium text-[#101318]">Tool Calling</span>
-              </div>
-              <span className="text-xs font-medium text-[#101318]">
-                {toolLogs.length > 0 ? `${toolLogs.length} Tools` : 'Siap'}
-              </span>
+              </select>
             </div>
 
-            <div className="py-3 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-full bg-[#edfdf4] text-[#16a34a] flex items-center justify-center shrink-0">
-                  <ShieldCheck className="w-4 h-4" />
-                </div>
-                <span className="text-xs font-medium text-[#101318]">Human Approval</span>
+            {/* Center Translucent Glass Telemetry Card (Matching Reference "Moisture 21.4%") */}
+            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-[400] w-52 rounded-2xl bg-black/45 backdrop-blur-md border border-white/15 p-3.5 text-white shadow-xl">
+              <div className="flex items-center justify-between text-xs text-white/85">
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <CloudRain className="w-3.5 h-3.5 text-[#4ade80]" />
+                  <span>Curah Hujan</span>
+                </span>
+                <span className="text-[10px] text-white/65">
+                  {todayWeather?.source ?? 'BMKG'}
+                </span>
               </div>
+
+              <div className="mt-2 flex items-baseline justify-between">
+                <p className="text-2xl font-semibold">
+                  {todayWeather ? `${todayWeather.precipitationMm} mm` : '-- mm'}
+                </p>
+                <span className="text-[11px] text-white/75">
+                  {todayWeather?.condition ?? '-'}
+                </span>
+              </div>
+
+              <div className="mt-2.5 flex justify-center">
+                <span
+                  className={`px-3 py-1 rounded-full text-[11px] font-medium ${
+                    (todayWeather?.precipitationMm ?? 0) >= 15
+                      ? 'bg-[#e86f38]/85 text-white'
+                      : 'bg-[#2e9d5b]/85 text-white'
+                  }`}
+                >
+                  {(todayWeather?.precipitationMm ?? 0) >= 15
+                    ? 'Risiko Hujan Tinggi'
+                    : 'Kondisi Lapangan Aman'}
+                </span>
+              </div>
+            </div>
+
+            {/* Bottom-Left Location Tag */}
+            <div className="absolute bottom-3 left-3.5 z-[400] px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-md text-white/90 text-[11px] inline-flex items-center gap-1.5">
+              <MapPin className="w-3 h-3 text-[#4ade80]" />
+              <span>{primaryFarm?.location_name ?? 'Belum ada lokasi'}</span>
+            </div>
+          </div>
+
+          {/* Middle Row: 2 Cards Below Map (Budget Comparison + AI Smart Farm Insight) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 flex-1">
+            {/* Left: Budget Allocation & Gradient Bars (Matching Reference "Forecasted Yield") */}
+            <div className="bg-white rounded-2xl border border-[#e5e7eb] p-4 shadow-[0_1px_2px_rgba(0,0,0,0.02)] flex flex-col justify-between gap-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-xs text-[#6b7280]">Anggaran Siklus (Aktif)</p>
+                  <p className="text-2xl font-semibold text-[#111827] mt-0.5">
+                    {formatRupiah(totalBudget)}
+                  </p>
+                </div>
+                <span className="text-xs font-medium text-[#6b7280] shrink-0">
+                  Sisa {formatRupiah(Math.max(0, remainingBudget))}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-[#6b7280]">
+                  Selisih{' '}
+                  <span
+                    className={`font-semibold ${
+                      remainingBudget < 0 ? 'text-[#e86f38]' : 'text-[#2e9d5b]'
+                    }`}
+                  >
+                    {remainPct}%
+                  </span>
+                </span>
+                <span className="text-[11px] text-[#6b7280]">
+                  Estimasi: {formatRupiah(totalEstimated)}
+                </span>
+              </div>
+
+              {/* Dual Gradient Comparison Bars (Green vs Coral-Orange matching reference) */}
+              <div className="grid grid-cols-12 gap-2 items-end pt-1">
+                <div className="col-span-6 space-y-1.5">
+                  <div className="grid grid-cols-4 gap-1">
+                    {['T1', 'T2', 'T3', 'T4'].map((tag, i) => (
+                      <div
+                        key={tag}
+                        className="h-5 rounded bg-[#eef5f0] flex items-center justify-center text-[9px] font-medium text-[#2e9d5b]"
+                        style={{ opacity: 0.55 + i * 0.15 }}
+                      >
+                        {tag}
+                      </div>
+                    ))}
+                  </div>
+                  <p className="text-[10px] text-[#6b7280]">
+                    Aktual: {formatRupiah(totalActual)}
+                  </p>
+                </div>
+
+                <div className="col-span-6 grid grid-cols-2 gap-2 items-end h-20">
+                  <div className="flex flex-col items-center justify-end h-full">
+                    <div
+                      className="w-full rounded-xl bg-gradient-to-b from-[#3eb46e] to-[#237a46] text-white flex items-start justify-center pt-1.5 text-[10px] font-semibold shadow-xs"
+                      style={{ height: `${budgetBarHeightPct}%` }}
+                    >
+                      Pagu
+                    </div>
+                    <span className="text-[10px] text-[#6b7280] mt-1">100%</span>
+                  </div>
+                  <div className="flex flex-col items-center justify-end h-full">
+                    <div
+                      className="w-full rounded-xl bg-gradient-to-b from-[#f0874f] to-[#d9532f] text-white flex items-start justify-center pt-1.5 text-[10px] font-semibold shadow-xs"
+                      style={{ height: `${estBarHeightPct}%` }}
+                    >
+                      Pakai
+                    </div>
+                    <span className="text-[10px] text-[#6b7280] mt-1">
+                      {100 - remainPct}%
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Agrovana AI Insight + Pill CTA */}
+            <div className="bg-white rounded-2xl border border-[#e5e7eb] p-4 shadow-[0_1px_2px_rgba(0,0,0,0.02)] flex flex-col justify-between gap-4">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-semibold text-[#111827]">
+                    Agrovana AI Insight
+                  </h2>
+                  <span className="text-[10px] font-medium text-[#6b7280]">
+                    {toolLogs.length > 0 ? `${toolLogs.length} tools` : 'Siap'}
+                  </span>
+                </div>
+                <p className="text-xs text-[#4b5563] leading-relaxed">
+                  {proposal?.status === 'pending'
+                    ? 'Terdapat 1 usulan penyesuaian jadwal yang menunggu persetujuan Anda sebelum disimpan ke database.'
+                    : rainyRiskCount > 0
+                    ? `Prakiraan mencatat ${rainyRiskCount} hari bercurah hujan tinggi. Evaluasi jadwal pemupukan dan drainase Anda.`
+                    : 'Kondisi cuaca mendukung jadwal aktif saat ini. Gunakan AI Assistant untuk simulasi atau penyesuaian anggaran.'}
+                </p>
+              </div>
+
               <button
                 type="button"
                 onClick={() => onNavigate('assistant')}
-                className="text-xs font-semibold text-[#16a34a] hover:underline"
+                className="w-full h-11 pl-1.5 pr-4 rounded-full bg-[#f4f6f8] hover:bg-[#ebeff2] border border-[#e5e7eb] flex items-center justify-between transition-colors group"
               >
-                {proposal?.status === 'pending'
-                  ? '1 Menunggu'
-                  : proposal
-                  ? 'Selesai'
-                  : 'Belum Ada'}
+                <span className="inline-flex items-center gap-2.5">
+                  <span className="w-8 h-8 rounded-full bg-[#2e9d5b] text-white flex items-center justify-center shadow-xs">
+                    <Sparkles className="w-4 h-4" />
+                  </span>
+                  <span className="text-xs font-medium text-[#111827]">
+                    {proposal?.status === 'pending'
+                      ? 'Tinjau Usulan AI'
+                      : 'Minta Rekomendasi AI'}
+                  </span>
+                </span>
+                <ArrowRight className="w-4 h-4 text-[#6b7280] group-hover:text-[#111827] transition-colors" />
               </button>
             </div>
           </div>
         </div>
       </div>
-      </>
-      )}
+
+      {/* BOTTOM STRIP: 4 Compact Cards (Matching Reference Bottom Row) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        {farmTasks.length === 0 ? (
+          <div className="sm:col-span-2 lg:col-span-4 bg-white rounded-2xl border border-[#e5e7eb] p-4 flex items-center justify-between text-xs text-[#6b7280]">
+            <span>Belum ada kegiatan pada siklus aktif lahan ini.</span>
+            <button
+              type="button"
+              onClick={() => onNavigate('schedule')}
+              className="px-3 py-1.5 rounded-full bg-[#2e9d5b] text-white font-medium hover:bg-[#25854c]"
+            >
+              Buat Jadwal
+            </button>
+          </div>
+        ) : (
+          farmTasks.slice(0, 4).map((task) => (
+            <button
+              key={task.id}
+              type="button"
+              onClick={() => onNavigate('schedule')}
+              className="bg-white rounded-2xl border border-[#e5e7eb] px-4 py-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.02)] hover:border-[#cbd5e1] transition-colors flex items-center justify-between gap-2 text-left"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-[#f4f6f8] text-[#2e9d5b] flex items-center justify-center shrink-0">
+                  {task.task_type === 'pemupukan' ? (
+                    <Sprout className="w-4 h-4" />
+                  ) : task.task_type === 'pengairan' ? (
+                    <CloudRain className="w-4 h-4" />
+                  ) : (
+                    <Calendar className="w-4 h-4" />
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#111827] truncate">
+                    {task.title}
+                  </p>
+                  <p className="text-[11px] text-[#6b7280]">
+                    {task.scheduled_date} · {formatRupiah(task.actual_cost ?? task.estimated_cost)}
+                  </p>
+                </div>
+              </div>
+
+              <span
+                className={`shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-medium text-white ${
+                  task.status === 'completed'
+                    ? 'bg-[#2e9d5b]'
+                    : task.status === 'rescheduled'
+                    ? 'bg-[#e86f38]'
+                    : 'bg-[#6b7280]'
+                }`}
+              >
+                {task.status === 'completed'
+                  ? 'Selesai'
+                  : task.status === 'rescheduled'
+                  ? 'Revisi'
+                  : 'Terjadwal'}
+              </span>
+            </button>
+          ))
+        )}
+      </div>
     </div>
   );
 }

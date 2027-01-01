@@ -51,7 +51,8 @@ export function PreviewPage({ onEnterDemo, onGoLogin }: PreviewPageProps) {
       {/* Hero Section */}
       <main className="max-w-5xl mx-auto px-5 py-10 space-y-8">
         <section className="bg-white rounded-2xl border border-[#e0e8f0] p-7 sm:p-10 space-y-5">
-          <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-[#edfdf4] text-[#16a34a] border border-[#bbf7d0]">
+          <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-[#f8fafc] text-[#334155] border border-[#e2e8f0]">
+            <span className="w-2 h-2 rounded-full bg-[#16a34a]" />
             Preview Publik · Tech League GDGoC IPB 2026
           </span>
 
@@ -108,7 +109,7 @@ export function PreviewPage({ onEnterDemo, onGoLogin }: PreviewPageProps) {
                 key={card.title}
                 className="bg-white rounded-xl border border-[#e0e8f0] p-5 space-y-2"
               >
-                <div className="w-9 h-9 rounded-lg bg-[#edfdf4] text-[#16a34a] flex items-center justify-center">
+                <div className="w-9 h-9 rounded-lg bg-[#f1f5f9] text-[#16a34a] flex items-center justify-center">
                   <Icon className="w-5 h-5" />
                 </div>
                 <h2 className="text-sm font-semibold text-[#101318]">{card.title}</h2>

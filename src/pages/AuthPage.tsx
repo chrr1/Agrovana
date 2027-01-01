@@ -209,8 +209,8 @@ export function AuthPage({ onLoginSuccess, onOpenPreview }: AuthPageProps) {
           </div>
 
           {infoMessage && (
-            <div className="text-xs text-[#16a34a] bg-[#edfdf4] border border-[#bbf7d0] rounded-lg p-2.5 flex items-start gap-2">
-              <MailCheck className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="text-xs text-[#1e293b] bg-[#f8fafc] border border-[#e2e8f0] border-l-4 border-l-[#16a34a] rounded-lg p-2.5 flex items-start gap-2">
+              <MailCheck className="w-4 h-4 text-[#16a34a] shrink-0 mt-0.5" />
               <span>{infoMessage}</span>
             </div>
           )}
@@ -249,9 +249,9 @@ export function AuthPage({ onLoginSuccess, onOpenPreview }: AuthPageProps) {
           <button
             type="button"
             onClick={handleDemoLogin}
-            className="w-full h-10 bg-[#edfdf4] text-[#16a34a] border border-[#bbf7d0] text-xs font-semibold rounded-lg hover:bg-[#dcfce7] transition-colors inline-flex items-center justify-center gap-2"
+            className="w-full h-10 bg-white text-[#111827] border border-[#cbd5e1] text-xs font-semibold rounded-lg hover:bg-[#f8fafc] hover:border-[#16a34a] transition-colors inline-flex items-center justify-center gap-2"
           >
-            <Sparkles className="w-4 h-4" />
+            <Sparkles className="w-4 h-4 text-[#16a34a]" />
             <span>Masuk Instan dengan Akun Demo (Untuk Juri)</span>
           </button>
           <p className="text-[11px] text-center text-[#64758c]">

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   LayoutGrid,
   MapPin,
@@ -9,6 +10,8 @@ import {
   Sprout,
   Eye,
   X,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import type { NavPage } from '../../types/agrovana';
 
@@ -40,99 +43,160 @@ export function Sidebar({
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
+  const [collapsed, setCollapsed] = useState(false);
+
   const handleSelect = (page: NavPage) => {
     onNavigate(page);
     onCloseMobile();
   };
 
-  const content = (
-    <aside className="flex flex-col h-full w-60 bg-white border-r border-[#e0e8f0] select-none">
-      {/* Brand Header */}
-      <div className="h-16 px-5 flex items-center justify-between border-b border-[#e0e8f0]">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-[#16a34a] text-white flex items-center justify-center shadow-xs">
-            <Sprout className="w-4.5 h-4.5" />
-          </div>
-          <span className="text-base font-semibold tracking-tight">
-            <span className="text-[#16a34a]">Agro</span>
-            <span className="text-[#101318]">vana</span>
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={onCloseMobile}
-          className="lg:hidden p-1.5 rounded-md text-[#64758c] hover:bg-[#f5f6f7]"
-          aria-label="Tutup menu"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      </div>
+  const renderSidebar = (isMobileDrawer: boolean) => {
+    const isIconOnly = !isMobileDrawer && collapsed;
 
-      {/* Navigation Links */}
-      <nav className="flex-1 py-4 space-y-1 overflow-y-auto">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const isActive = activePage === item.id;
-          return (
+    return (
+      <aside
+        className={`flex flex-col h-full bg-white border-r border-[#e5e7eb] select-none transition-all duration-200 ${
+          isIconOnly ? 'w-[68px]' : 'w-60'
+        }`}
+      >
+        {/* Brand Header */}
+        <div
+          className={`h-16 flex items-center border-b border-[#e5e7eb] ${
+            isIconOnly ? 'justify-center px-2' : 'justify-between px-4'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-[#2e9d5b] text-white flex items-center justify-center shrink-0 shadow-xs">
+              <Sprout className="w-4.5 h-4.5" />
+            </div>
+            {!isIconOnly && (
+              <span className="text-base font-semibold tracking-tight truncate">
+                <span className="text-[#2e9d5b]">Agro</span>
+                <span className="text-[#111827]">vana</span>
+              </span>
+            )}
+          </div>
+
+          {isMobileDrawer ? (
             <button
-              key={item.id}
               type="button"
-              onClick={() => handleSelect(item.id)}
-              className={`relative w-full flex items-center justify-between px-5 py-2.5 text-sm transition-colors ${
-                isActive
-                  ? 'bg-[#edfdf4] text-[#16a34a] font-medium'
-                  : 'text-[#64758c] hover:bg-[#f8fafc] hover:text-[#101318]'
+              onClick={onCloseMobile}
+              className="p-1.5 rounded-lg text-[#6b7280] hover:bg-[#f3f4f6]"
+              aria-label="Tutup menu"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          ) : (
+            !isIconOnly && (
+              <button
+                type="button"
+                onClick={() => setCollapsed(true)}
+                className="p-1.5 rounded-lg text-[#6b7280] hover:bg-[#f3f4f6] hover:text-[#111827] transition-colors"
+                title="Mode Ikon Saja"
+                aria-label="Kecilkan sidebar"
+              >
+                <PanelLeftClose className="w-4 h-4" />
+              </button>
+            )
+          )}
+        </div>
+
+        {/* Navigation Links */}
+        <nav className={`flex-1 py-4 space-y-1.5 overflow-y-auto ${isIconOnly ? 'px-2.5' : 'px-3'}`}>
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isActive = activePage === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleSelect(item.id)}
+                title={isIconOnly ? item.label : undefined}
+                className={`relative w-full flex items-center rounded-xl text-sm transition-colors ${
+                  isIconOnly
+                    ? 'justify-center h-11'
+                    : 'justify-between px-3.5 py-2.5'
+                } ${
+                  isActive
+                    ? isIconOnly
+                      ? 'bg-white border border-[#2e9d5b]/50 text-[#2e9d5b] shadow-xs'
+                      : 'bg-[#f3f5f7] text-[#111827] font-semibold border border-[#e5e7eb]'
+                    : 'text-[#6b7280] hover:bg-[#f3f4f6] hover:text-[#111827]'
+                }`}
+              >
+                <span className="flex items-center gap-3">
+                  <Icon className="w-4 h-4 shrink-0" />
+                  {!isIconOnly && <span>{item.label}</span>}
+                </span>
+
+                {item.id === 'assistant' && pendingProposalCount > 0 && (
+                  <span
+                    className={`${
+                      isIconOnly
+                        ? 'absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#22c55e]'
+                        : 'px-1.5 py-0.5 text-[10px] font-semibold rounded-full bg-[#22c55e] text-[#111827]'
+                    }`}
+                  >
+                    {!isIconOnly && pendingProposalCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+
+          <div className="pt-3 mt-3 border-t border-[#e5e7eb]">
+            <button
+              type="button"
+              onClick={() => {
+                onOpenPreview();
+                onCloseMobile();
+              }}
+              title={isIconOnly ? 'Preview Publik' : undefined}
+              className={`w-full flex items-center rounded-xl text-sm text-[#6b7280] hover:bg-[#f3f4f6] hover:text-[#111827] transition-colors ${
+                isIconOnly ? 'justify-center h-11' : 'gap-3 px-3.5 py-2.5'
               }`}
             >
-              {isActive && (
-                <span className="absolute left-0 top-0 bottom-0 w-[3px] bg-[#16a34a] rounded-r" />
-              )}
-              <span className="flex items-center gap-3">
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{item.label}</span>
-              </span>
-              {item.id === 'assistant' && pendingProposalCount > 0 && (
-                <span className="px-1.5 py-0.5 text-[11px] font-semibold rounded-full bg-[#16a34a] text-white">
-                  {pendingProposalCount}
-                </span>
-              )}
+              <Eye className="w-4 h-4 shrink-0" />
+              {!isIconOnly && <span>Preview Publik</span>}
             </button>
-          );
-        })}
+          </div>
+        </nav>
 
-        <div className="pt-4 mt-4 border-t border-[#e0e8f0]">
+        {/* Footer Expand + Logout */}
+        <div className={`p-2.5 border-t border-[#e5e7eb] space-y-1`}>
+          {!isMobileDrawer && isIconOnly && (
+            <button
+              type="button"
+              onClick={() => setCollapsed(false)}
+              title="Perluas Sidebar"
+              className="w-full h-10 flex items-center justify-center rounded-xl text-[#6b7280] hover:bg-[#f3f4f6] hover:text-[#111827] transition-colors"
+            >
+              <PanelLeftOpen className="w-4 h-4" />
+            </button>
+          )}
+
           <button
             type="button"
-            onClick={() => {
-              onOpenPreview();
-              onCloseMobile();
-            }}
-            className="w-full flex items-center gap-3 px-5 py-2.5 text-sm text-[#64758c] hover:bg-[#f8fafc] hover:text-[#101318] transition-colors"
+            onClick={onLogout}
+            title={isIconOnly ? 'Keluar' : undefined}
+            className={`w-full flex items-center rounded-xl text-sm text-[#6b7280] hover:bg-red-50 hover:text-red-600 transition-colors ${
+              isIconOnly ? 'justify-center h-10' : 'gap-3 px-3.5 py-2'
+            }`}
           >
-            <Eye className="w-4 h-4 shrink-0" />
-            <span>Preview Publik</span>
+            <LogOut className="w-4 h-4 shrink-0" />
+            {!isIconOnly && <span>Keluar</span>}
           </button>
         </div>
-      </nav>
-
-      {/* Footer Logout */}
-      <div className="p-3 border-t border-[#e0e8f0]">
-        <button
-          type="button"
-          onClick={onLogout}
-          className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-[#64758c] hover:bg-red-50 hover:text-red-600 transition-colors"
-        >
-          <LogOut className="w-4 h-4 shrink-0" />
-          <span>Keluar</span>
-        </button>
-      </div>
-    </aside>
-  );
+      </aside>
+    );
+  };
 
   return (
     <>
       {/* Desktop Sidebar */}
-      <div className="hidden lg:block shrink-0 h-screen sticky top-0">{content}</div>
+      <div className="hidden lg:block shrink-0 h-screen sticky top-0">
+        {renderSidebar(false)}
+      </div>
 
       {/* Mobile Drawer */}
       {mobileOpen && (
@@ -141,7 +205,7 @@ export function Sidebar({
             className="fixed inset-0 bg-black/30 backdrop-blur-[1px]"
             onClick={onCloseMobile}
           />
-          <div className="relative z-10 h-full">{content}</div>
+          <div className="relative z-10 h-full">{renderSidebar(true)}</div>
         </div>
       )}
     </>

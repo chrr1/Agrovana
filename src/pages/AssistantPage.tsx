@@ -7,7 +7,6 @@ import {
   Wrench,
   ArrowRight,
   ShieldAlert,
-  Sparkles,
   Loader2,
 } from 'lucide-react';
 import type { PlanProposal, ToolCallLog } from '../types/agrovana';
@@ -194,7 +193,7 @@ export function AssistantPage({
           <div className="bg-white rounded-xl border border-[#e0e8f0] flex flex-col h-[400px]">
             <div className="px-4 py-3 border-b border-[#e0e8f0] flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-[#edfdf4] text-[#16a34a] flex items-center justify-center">
+                <div className="w-7 h-7 rounded-lg bg-[#f1f5f9] text-[#16a34a] flex items-center justify-center">
                   <Bot className="w-4 h-4" />
                 </div>
                 <div>
@@ -202,8 +201,9 @@ export function AssistantPage({
                   <p className="text-[11px] text-[#64758c]">Gemini Function Calling</p>
                 </div>
               </div>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#edfdf4] text-[#16a34a]">
-                <Sparkles className="w-3 h-3" /> Aktif
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#f1f5f9] text-[#334155]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#16a34a]" />
+                Aktif
               </span>
             </div>
 
@@ -230,8 +230,8 @@ export function AssistantPage({
 
               {isSending && (
                 <div className="flex flex-col items-start animate-fade-in">
-                  <div className="rounded-xl px-3.5 py-2.5 bg-white border border-[#bbf7d0] text-xs text-[#16a34a] inline-flex items-center gap-2">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <div className="rounded-xl px-3.5 py-2.5 bg-white border border-[#e2e8f0] text-xs text-[#334155] inline-flex items-center gap-2 shadow-xs">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#16a34a]" />
                     <span>Agrovana sedang menganalisis lahan, cuaca &amp; anggaran...</span>
                   </div>
                 </div>
@@ -334,10 +334,10 @@ export function AssistantPage({
             <span
               className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
                 proposal.status === 'approved'
-                  ? 'bg-[#edfdf4] text-[#16a34a]'
+                  ? 'bg-[#16a34a] text-white'
                   : proposal.status === 'rejected'
-                  ? 'bg-red-50 text-red-600'
-                  : 'bg-amber-50 text-amber-700'
+                  ? 'bg-red-50 text-red-600 border border-red-200'
+                  : 'bg-amber-50 text-amber-700 border border-amber-200'
               }`}
             >
               {proposal.status === 'approved'
@@ -349,8 +349,8 @@ export function AssistantPage({
           </div>
 
           {/* Alasan Agronomi */}
-          <div className="p-3.5 rounded-xl bg-[#edfdf4] border border-[#bbf7d0] text-xs text-[#101318] leading-relaxed">
-            <p className="font-semibold text-[#16a34a] mb-1">Alasan Rekomendasi AI:</p>
+          <div className="p-3.5 rounded-xl bg-[#f8fafc] border border-[#e2e8f0] border-l-4 border-l-[#16a34a] text-xs text-[#1e293b] leading-relaxed">
+            <p className="font-semibold text-[#111827] mb-1">Alasan Rekomendasi AI:</p>
             {proposal.explanation}
           </div>
 

@@ -35,7 +35,7 @@ interface SchedulePageProps {
 const STATUS_BADGE: Record<TaskStatus, { label: string; className: string }> = {
   pending: { label: 'Terjadwal', className: 'bg-slate-100 text-slate-700' },
   in_progress: { label: 'Berlangsung', className: 'bg-sky-50 text-sky-700' },
-  completed: { label: 'Selesai', className: 'bg-[#edfdf4] text-[#16a34a]' },
+  completed: { label: 'Selesai', className: 'bg-[#16a34a] text-white' },
   rescheduled: { label: 'Dijadwal Ulang AI', className: 'bg-amber-50 text-amber-700' },
   cancelled: { label: 'Dibatalkan', className: 'bg-red-50 text-red-600' },
 };
@@ -294,7 +294,8 @@ export function SchedulePage({
 
         <div className="flex items-center gap-2">
           {activeFarm && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#edfdf4] border border-[#bbf7d0] text-xs font-medium text-[#16a34a]">
+            <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white border border-[#e2e8f0] text-xs font-medium text-[#111827]">
+              <span className="w-2 h-2 rounded-full bg-[#16a34a]" />
               Lahan Aktif: {activeFarm.name}
             </span>
           )}
@@ -438,7 +439,8 @@ export function SchedulePage({
             <Sprout className="w-4 h-4 text-[#16a34a]" />
             <h2 className="text-sm font-semibold text-[#101318]">Fase Pertumbuhan Padi</h2>
             {activeCycle && currentHst !== null && (
-              <span className="px-2 py-0.5 rounded-full bg-[#edfdf4] text-[#16a34a] text-[11px] font-medium">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#f1f5f9] text-[#334155] text-[11px] font-medium">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#16a34a]" />
                 {currentHst >= 0 ? `Umur ${currentHst} HST` : `H${currentHst} Menuju Tanam`}
                 {estimatedStageInfo ? ` · Estimasi: ${estimatedStageInfo.label}` : ''}
               </span>
@@ -453,7 +455,7 @@ export function SchedulePage({
                     onClick={() =>
                       void onUpdateCycleStage(activeCycle.id, estimatedStageKey)
                     }
-                    className="px-2.5 py-1 rounded-md bg-[#edfdf4] border border-[#bbf7d0] text-[11px] font-medium text-[#16a34a] hover:bg-[#dcfce7]"
+                    className="px-3 py-1.5 rounded-lg bg-white border border-[#cbd5e1] text-[11px] font-medium text-[#111827] hover:bg-[#f8fafc] transition-colors"
                   >
                     Sesuaikan ke {estimatedStageInfo?.label}
                   </button>
@@ -486,14 +488,15 @@ export function SchedulePage({
                 }
                 className={`p-3 rounded-lg border text-left text-xs transition-colors disabled:opacity-60 ${
                   isCurrent
-                    ? 'bg-[#edfdf4] border-[#16a34a] text-[#16a34a]'
+                    ? 'bg-white border-[#16a34a] border-l-4 text-[#111827] shadow-xs'
                     : isDone
-                    ? 'bg-[#f8fafc] border-[#cfdbe7] text-[#101318] hover:border-[#16a34a]/50'
-                    : 'bg-white border-[#e0e8f0] text-[#64758c] hover:border-[#16a34a]/50'
+                    ? 'bg-[#f8fafc] border-[#cfdbe7] text-[#101318] hover:border-[#94a3b8]'
+                    : 'bg-white border-[#e0e8f0] text-[#64758c] hover:border-[#94a3b8]'
                 }`}
               >
-                <p className="font-semibold">
-                  {idx + 1}. {stage.label}
+                <p className="font-semibold flex items-center justify-between gap-1">
+                  <span>{idx + 1}. {stage.label}</span>
+                  {isCurrent && <span className="w-2 h-2 rounded-full bg-[#16a34a] shrink-0" />}
                 </p>
                 <p className="text-[11px] opacity-80 mt-0.5">{stage.dayRange}</p>
                 {dateWindow && (
@@ -632,47 +635,65 @@ export function SchedulePage({
             ) : (
               cycleTasks.map((task) => {
                 const badge = STATUS_BADGE[task.status];
+                const isCompleting = completionTaskId === task.id;
                 return (
                   <div
                     key={task.id}
-                    className="p-4 rounded-xl bg-[#f8fafc] border border-[#e0e8f0] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    className={`p-4 rounded-xl border transition-colors flex flex-col gap-3 ${
+                      isCompleting
+                        ? 'bg-white border-[#16a34a]/50 shadow-xs'
+                        : 'bg-[#f8fafc] border-[#e0e8f0]'
+                    }`}
                   >
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-semibold text-[#101318]">{task.title}</span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${badge.className}`}
-                        >
-                          {badge.label}
-                        </span>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-[#101318]">{task.title}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${badge.className}`}
+                          >
+                            {badge.label}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#64758c]">{task.description}</p>
+                        <p className="text-xs text-[#586c85] inline-flex items-center gap-1.5 flex-wrap">
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {task.status === 'completed' ? 'Pelaksanaan' : 'Jadwal'}: {task.scheduled_date}
+                          </span>
+                          <span>· Estimasi: {formatRupiah(task.estimated_cost)}</span>
+                          {task.actual_cost !== null && (
+                            <span className="font-medium text-[#16a34a]">
+                              · Aktual: {formatRupiah(task.actual_cost)}
+                            </span>
+                          )}
+                        </p>
                       </div>
-                      <p className="text-xs text-[#64758c]">{task.description}</p>
-                      <p className="text-xs text-[#586c85] inline-flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5" />
-                        {task.status === 'completed' ? 'Pelaksanaan' : 'Jadwal'}: {task.scheduled_date}
-                        {' · Estimasi: '}{formatRupiah(task.estimated_cost)}
-                        {task.actual_cost !== null && (
-                          <span>{' · Aktual: '}{formatRupiah(task.actual_cost)}</span>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {task.status !== 'completed' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              isCompleting ? setCompletionTaskId(null) : openCompletionForm(task)
+                            }
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                              isCompleting
+                                ? 'bg-[#111827] border-[#111827] text-white'
+                                : 'bg-white border-[#cfdbe7] text-[#101318] hover:border-[#16a34a] hover:text-[#16a34a]'
+                            }`}
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>{isCompleting ? 'Tutup Form' : 'Tandai Selesai'}</span>
+                          </button>
                         )}
-                      </p>
+                      </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      {task.status !== 'completed' && (
-                        <button
-                          type="button"
-                          onClick={() => openCompletionForm(task)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#cfdbe7] text-xs font-medium text-[#101318] hover:border-[#16a34a] hover:text-[#16a34a] transition-colors"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Tandai Selesai</span>
-                        </button>
-                      )}
-                    </div>
-                    {completionTaskId === task.id && (
+                    {isCompleting && (
                       <form
                         onSubmit={handleCompleteTask}
-                        className="w-full grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end border-t border-[#e0e8f0] pt-3"
+                        className="animate-fade-in-up w-full rounded-lg bg-[#f8fafc] border border-[#e0e8f0] p-3.5 grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end"
                       >
                         <label className="block text-xs font-medium text-[#101318]">
                           Tanggal Pelaksanaan
@@ -681,7 +702,7 @@ export function SchedulePage({
                             required
                             value={actualDate}
                             onChange={(event) => setActualDate(event.target.value)}
-                            className="mt-1 w-full h-9 px-2.5 text-sm border border-[#cfdbe7] rounded-lg"
+                            className="mt-1 w-full h-9 px-2.5 text-sm bg-white border border-[#cfdbe7] rounded-lg focus:outline-none focus:border-[#16a34a]"
                           />
                         </label>
                         <label className="block text-xs font-medium text-[#101318]">
@@ -693,22 +714,23 @@ export function SchedulePage({
                             required
                             value={actualCost}
                             onChange={(event) => setActualCost(event.target.value)}
-                            className="mt-1 w-full h-9 px-2.5 text-sm border border-[#cfdbe7] rounded-lg"
+                            className="mt-1 w-full h-9 px-2.5 text-sm bg-white border border-[#cfdbe7] rounded-lg focus:outline-none focus:border-[#16a34a]"
                           />
                         </label>
                         <div className="flex gap-2">
                           <button
                             type="submit"
                             disabled={completingTask}
-                            className="h-9 px-3 rounded-lg bg-[#16a34a] text-white text-xs font-medium disabled:opacity-60"
+                            className="h-9 px-3.5 rounded-lg bg-[#16a34a] text-white text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[#15803d] transition-colors disabled:opacity-60"
                           >
-                            {completingTask ? 'Menyimpan...' : 'Simpan Realisasi'}
+                            {completingTask && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                            <span>{completingTask ? 'Menyimpan...' : 'Simpan Realisasi'}</span>
                           </button>
                           <button
                             type="button"
                             disabled={completingTask}
                             onClick={() => setCompletionTaskId(null)}
-                            className="h-9 px-3 rounded-lg border border-[#cfdbe7] text-xs font-medium"
+                            className="h-9 px-3 rounded-lg bg-white border border-[#cfdbe7] text-xs font-medium text-[#586c85] hover:bg-slate-50 disabled:opacity-60"
                           >
                             Batal
                           </button>
