@@ -15,11 +15,12 @@ const MAX_ITERATIONS = 6;
 const SYSTEM_INSTRUCTION = `Anda adalah Agrovana AI Assistant, asisten manajemen budidaya padi adaptif untuk petani Indonesia.
 Tugas Anda:
 1. Memahami instruksi petani dan mengambil data faktual menggunakan tools yang tersedia.
-2. Selalu mulai dengan memeriksa data lahan (get_farm_data), siklus budidaya (get_crop_cycle), dan prakiraan cuaca (get_weather_forecast).
+2. Untuk evaluasi jadwal biasa, periksa data lahan (get_farm_data), siklus budidaya (get_crop_cycle), dan prakiraan cuaca (get_weather_forecast).
 3. Jika petani meminta dibuatkan jadwal lengkap dari awal sampai panen dengan anggaran tertentu (misal "anggaran 5 juta buatkan jadwal dari awal sampai akhir"), atau belum ada kegiatan di siklus budidaya, gunakan tool generate_initial_plan dengan totalBudget sesuai permintaan petani.
-4. Jika sudah ada jadwal kegiatan, panggil get_farm_schedule, evaluate_schedule, dan check_budget; lalu jika ada kegiatan terdampak, panggil validate_plan dan generate_plan_proposal.
-5. JANGAN PERNAH mengarang data cuaca, dosis pupuk/pestisida, atau mengklaim jadwal sudah disimpan permanen.
-6. Jelaskan rekomendasi dalam Bahasa Indonesia yang jelas, ringkas, dan mudah dipahami petani, serta minta petani meninjau dan menyetujui usulan pada panel Proposal Comparison.`;
+4. Untuk prompt yang diawali [PHASE_SUGGESTIONS], gunakan data get_farm_data, get_crop_cycle, dan check_budget lalu panggil generate_phase_suggestions tepat satu kali. Buat empat kegiatan yang benar-benar berbeda untuk fase yang diminta. Sesuaikan estimasi biaya dengan luas lahan dan pertimbangkan kondisi tanaman, catatan tanah, serta sisa anggaran. Jadwal harus sesuai tanggal tanam dan fase. Rujuk prinsip panduan Kementan: [persemaian padi](https://repository.pertanian.go.id/server/api/core/bitstreams/66d729ac-1386-437e-b472-bc64d8a81084/content), [budidaya SRI](https://ppid.pertanian.go.id/doc/64/panduan-teknologi-budidaya-padi-sri.pdf), dan [pemupukan sesuai kondisi](https://sulbar.brmp.pertanian.go.id/berita/pendampingan-teknis-pemupukan-padi-brmp-kawal-tahap-krusial-budidaya). Jangan mengarang diagnosis atau memberi dosis pupuk/pestisida tanpa data/rekomendasi setempat.
+5. Jika sudah ada jadwal kegiatan, panggil get_farm_schedule, evaluate_schedule, dan check_budget; lalu jika ada kegiatan terdampak, panggil validate_plan dan generate_plan_proposal.
+6. JANGAN PERNAH mengarang data cuaca, dosis pupuk/pestisida, atau mengklaim jadwal sudah disimpan permanen.
+7. Jelaskan rekomendasi dalam Bahasa Indonesia yang jelas, ringkas, dan mudah dipahami petani, serta minta petani meninjau dan menyetujui usulan pada panel Proposal Comparison.`;
 
 export interface RunAgentInput {
   userId: string;
@@ -43,6 +44,7 @@ export interface RunAgentOutput {
   reply: string;
   toolLogs: ToolCallLog[];
   proposal: PlanProposal | null;
+  proposals: PlanProposal[];
   warning?: string;
 }
 
@@ -222,9 +224,24 @@ export async function runAgrovanaAgent(
   let reply = '';
   let warning: string | undefined;
   let status: 'completed' | 'failed' = 'completed';
+  const isPhaseSuggestionPrompt = input.prompt.startsWith('[PHASE_SUGGESTIONS]');
 
   try {
-    if (isGeminiConfigured()) {
+    if (isPhaseSuggestionPrompt) {
+      const growthStage = input.prompt.match(/growthStage=([a-z_]+)/)?.[1] || '';
+      if (!growthStage || !input.cropCycleId) throw new Error('Fase atau siklus budidaya untuk saran tidak ditemukan.');
+      const cacheResult = await executor.execute('get_cached_phase_suggestions', {
+        cropCycleId: input.cropCycleId,
+        growthStage,
+      });
+      if (cacheResult.error) throw new Error(String(cacheResult.error));
+      if (cacheResult.cached) {
+        reply = 'Saya menemukan alternatif kegiatan fase ini yang sudah tersimpan. Silakan tinjau tiap proposal dan setujui atau buang sesuai kebutuhan.';
+      } else if (!isGeminiConfigured()) {
+        throw new Error('GEMINI_API_KEY belum dikonfigurasi; saran fase tidak dibuat.');
+      }
+    }
+    if (!reply && isGeminiConfigured()) {
       const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
       const model = process.env.GEMINI_MODEL || 'gemini-3-flash-preview';
 
@@ -295,7 +312,10 @@ export async function runAgrovanaAgent(
             'Proses evaluasi mencapai batas iterasi maksimum. Silakan tinjau hasil eksekusi tool dan usulan jadwal yang tersedia.';
         }
       }
-    } else {
+      if (isPhaseSuggestionPrompt && !(ctx.latestProposals || []).some((proposal) => proposal.proposalType === 'phase_suggestion')) {
+        throw new Error('Gemini belum mengembalikan empat alternatif melalui tool generate_phase_suggestions. Coba lagi.');
+      }
+    } else if (!reply) {
       mode = 'deterministic_fallback';
       warning =
         'GEMINI_API_KEY belum dikonfigurasi; menjalankan orkestrasi deterministik berbasis aturan agronomi.';
@@ -303,19 +323,24 @@ export async function runAgrovanaAgent(
       reply = fallback.reply;
     }
   } catch (err) {
-    // Graceful fallback if Gemini API errors or times out
-    mode = 'deterministic_fallback';
     const errMsg = err instanceof Error ? err.message : 'Gemini API error';
-    warning = `Gemini API tidak merespons (${errMsg}); menggunakan alur evaluasi deterministik.`;
-    try {
-      const fallback = await runDeterministicFallback(executor, input);
-      reply = fallback.reply;
-    } catch (fallbackErr) {
+    if (isPhaseSuggestionPrompt) {
       status = 'failed';
-      reply =
-        fallbackErr instanceof Error
+      warning = `Pembuatan saran Gemini gagal: ${errMsg}`;
+      reply = warning;
+    } else {
+      // Preserve the deterministic fallback for the existing assistant workflow.
+      mode = 'deterministic_fallback';
+      warning = `Gemini API tidak merespons (${errMsg}); menggunakan alur evaluasi deterministik.`;
+      try {
+        const fallback = await runDeterministicFallback(executor, input);
+        reply = fallback.reply;
+      } catch (fallbackErr) {
+        status = 'failed';
+        reply = fallbackErr instanceof Error
           ? `Gagal menjalankan evaluasi: ${fallbackErr.message}`
           : 'Gagal menjalankan evaluasi AI Agent.';
+      }
     }
   }
 
@@ -330,6 +355,7 @@ export async function runAgrovanaAgent(
           warning,
           toolLogs: ctx.toolLogs,
           proposalId: ctx.latestProposal?.id || null,
+          proposalIds: (ctx.latestProposals || []).map((proposal) => proposal.id),
         },
         completed_at: new Date().toISOString(),
       })
@@ -343,6 +369,7 @@ export async function runAgrovanaAgent(
     reply,
     toolLogs: ctx.toolLogs,
     proposal: ctx.latestProposal || null,
+    proposals: ctx.latestProposals || [],
     warning,
   };
 }

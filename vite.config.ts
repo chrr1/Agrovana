@@ -9,20 +9,18 @@ export default defineConfig(({ mode }) => {
   return {
   plugins: [
     {
-      name: 'agrovana-local-phase-suggestions-api',
+      name: 'agrovana-local-api-bridge',
       configureServer(server) {
         server.middlewares.use(async (req, res, next) => {
           const url = new URL(req.url || '/', 'http://localhost');
-          const isGenerate = url.pathname === '/api/phase-suggestions';
-          const decisionMatch = url.pathname.match(/^\/api\/phase-suggestions\/([^/]+)\/decision$/);
-          if (!isGenerate && !decisionMatch) return next();
+          if (!url.pathname.startsWith('/api/')) return next();
           try {
             const chunks: Buffer[] = [];
             for await (const chunk of req) chunks.push(Buffer.from(chunk));
             const rawBody = Buffer.concat(chunks).toString('utf8');
             const apiReq = req as typeof req & { body?: unknown; query?: Record<string, string> };
             apiReq.body = rawBody ? JSON.parse(rawBody) : {};
-            apiReq.query = decisionMatch ? { id: decodeURIComponent(decisionMatch[1]) } : {};
+            apiReq.query = Object.fromEntries(url.searchParams.entries());
             const apiRes = res as typeof res & { status: (code: number) => any; json: (body: unknown) => any };
             apiRes.status = (code) => { res.statusCode = code; return apiRes; };
             apiRes.json = (body) => {
@@ -30,10 +28,7 @@ export default defineConfig(({ mode }) => {
               res.end(JSON.stringify(body));
               return apiRes;
             };
-            const modulePath = isGenerate
-              ? '/api/_routes/phase-suggestions/index.ts'
-              : '/api/_routes/phase-suggestions/decision.ts';
-            const handlerModule = await server.ssrLoadModule(modulePath) as { default: (request: unknown, response: unknown) => Promise<unknown> };
+            const handlerModule = await server.ssrLoadModule('/api/[...route].ts') as { default: (request: unknown, response: unknown) => Promise<unknown> };
             await handlerModule.default(apiReq, apiRes);
           } catch (error) {
             if (!res.headersSent) {

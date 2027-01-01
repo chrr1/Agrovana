@@ -15,6 +15,7 @@ import {
   validatePlanProposal,
 } from '../agronomy.js';
 import { getWeatherForFarm } from '../weather.js';
+import { createHash } from 'node:crypto';
 
 export interface AgentExecutionContext {
   userId: string;
@@ -30,6 +31,7 @@ export interface AgentExecutionContext {
   /** Mutable state accumulated during the run */
   cachedForecast?: WeatherForecastDay[];
   latestProposal?: PlanProposal;
+  latestProposals?: PlanProposal[];
   toolLogs: ToolCallLog[];
 }
 
@@ -113,6 +115,14 @@ export class AgentToolExecutor {
             typeof args.plantingDate === 'string' ? args.plantingDate : undefined,
           explanation: String(args.explanation || ''),
         });
+      case 'generate_phase_suggestions':
+        return this.generatePhaseSuggestions(
+          String(args.cropCycleId || ''),
+          String(args.growthStage || ''),
+          Array.isArray(args.suggestions) ? args.suggestions : []
+        );
+      case 'get_cached_phase_suggestions':
+        return this.getCachedPhaseSuggestions(String(args.cropCycleId || ''), String(args.growthStage || ''));
       case 'save_schedule':
         return {
           blocked: true,
@@ -385,6 +395,7 @@ export class AgentToolExecutor {
     };
 
     this.ctx.latestProposal = proposal;
+    this.ctx.latestProposals = [...(this.ctx.latestProposals || []), proposal];
 
     return {
       created: true,
@@ -518,6 +529,7 @@ export class AgentToolExecutor {
     };
 
     this.ctx.latestProposal = proposal;
+    this.ctx.latestProposals = [...(this.ctx.latestProposals || []), proposal];
 
     return {
       created: true,
@@ -529,6 +541,258 @@ export class AgentToolExecutor {
         weatherAdjustedCount: plan.weatherAdjustedCount,
       },
     };
+  }
+
+  private async generatePhaseSuggestions(
+    cropCycleId: string,
+    growthStage: string,
+    rawSuggestions: unknown[]
+  ): Promise<Record<string, unknown>> {
+    const stageKeys = ['persiapan_lahan', 'persemaian', 'penanaman', 'vegetatif', 'reproduktif', 'pematangan', 'panen'];
+    if (!stageKeys.includes(growthStage)) throw new Error('Fase pertumbuhan tidak valid.');
+    const farms = await this.loadFarms();
+    const cycles = await this.loadCycles(farms.map((farm) => farm.id));
+    const cycle = cycles.find((item) => item.id === cropCycleId);
+    if (!cycle) throw new Error('Siklus budidaya tidak ditemukan atau bukan milik pengguna.');
+    const farm = farms.find((item) => item.id === cycle.farm_id);
+    if (!farm) throw new Error('Data lahan untuk siklus ini tidak ditemukan.');
+    const [existingTasks, totalBudget] = await Promise.all([
+      this.loadTasks(cropCycleId),
+      this.loadTotalBudget(cropCycleId),
+    ]);
+    const currentRemainingBudget = calculateBudgetSummary(existingTasks, totalBudget).remainingBudget;
+
+    const contextKey = createHash('sha256').update(JSON.stringify({
+      growthStage,
+      variety: cycle.variety,
+      plantingDate: cycle.planting_date,
+      plantCondition: cycle.plant_condition_notes,
+      soil: farm.soil_notes,
+      areaHectares: farm.area_hectares,
+      totalBudget,
+      remainingBudget: currentRemainingBudget,
+    })).digest('hex');
+
+    if (!this.ctx.isDemo && this.ctx.adminClient) {
+      const { data, error } = await this.ctx.adminClient
+        .from('plan_proposals')
+        .select('id, proposal_data, explanation, status, created_at')
+        .eq('crop_cycle_id', cropCycleId)
+        .order('created_at', { ascending: false });
+      if (error) throw new Error(`Gagal memeriksa cache usulan: ${error.message}`);
+      const cached = (data || []).filter((row) => {
+        const proposalData = row.proposal_data as Record<string, unknown>;
+        return proposalData?.proposalType === 'phase_suggestion' &&
+          proposalData?.contextKey === contextKey;
+      }).sort((a, b) => Number((a.proposal_data as Record<string, unknown>).suggestionIndex) - Number((b.proposal_data as Record<string, unknown>).suggestionIndex)).slice(0, 4);
+      if (cached.length >= 4) {
+        const proposals = cached.map((row) => {
+          const proposalData = row.proposal_data as Record<string, unknown>;
+          const task = proposalData.task as Omit<FarmTask, 'id'>;
+          return {
+            id: row.id,
+            status: row.status === 'applied' ? 'approved' : row.status,
+            proposalType: 'phase_suggestion' as const,
+            explanation: row.explanation,
+            budgetImpact: Number(task.estimated_cost || 0),
+            remainingBudgetAfter: Number(proposalData.remainingBudgetAfter || 0),
+            changes: [],
+            newTasks: [task],
+            growthStage: growthStage as PlanProposal['growthStage'],
+            contextKey,
+            createdAt: row.created_at,
+          } as PlanProposal;
+        });
+        this.ctx.latestProposals = proposals;
+        this.ctx.latestProposal = proposals[0];
+        return { created: true, cached: true, proposals };
+      }
+    }
+
+    let sourceSuggestions = rawSuggestions;
+    let draftRows: Array<{ id: string; context_key: string }> = [];
+    if (!this.ctx.isDemo && this.ctx.adminClient) {
+      const { data: cachedDrafts, error: draftError } = await this.ctx.adminClient
+        .from('phase_suggestions')
+        .select('id, context_key, suggestion_data')
+        .eq('crop_cycle_id', cropCycleId)
+        .eq('growth_stage', growthStage)
+        .like('context_key', `${contextKey}:%`)
+        .order('context_key', { ascending: true });
+      if (draftError) throw new Error(`Gagal memeriksa cache draft fase: ${draftError.message}`);
+      const geminiDrafts = (cachedDrafts || []).filter((row) =>
+        (row.suggestion_data as Record<string, unknown>)?.source === 'gemini'
+      ).slice(0, 4);
+      if (geminiDrafts.length === 4) {
+        sourceSuggestions = geminiDrafts.map((row) => row.suggestion_data);
+        draftRows = geminiDrafts.map((row) => ({ id: row.id, context_key: row.context_key }));
+      }
+    }
+
+    const suggestions = sourceSuggestions.slice(0, 4).map((item) => {
+      const suggestion = item as Record<string, unknown>;
+      const estimatedCost = Number(suggestion.estimated_cost);
+      const scheduledDate = String(suggestion.scheduled_date || '');
+      const title = String(suggestion.title || '').trim();
+      const description = String(suggestion.description || '').trim();
+      const reasoning = String(suggestion.reasoning || '').trim();
+      if (!title || !description || !reasoning || !/^\d{4}-\d{2}-\d{2}$/.test(scheduledDate) || !Number.isFinite(estimatedCost) || estimatedCost < 0) {
+        throw new Error('Saran AI tidak lengkap atau tanggal/estimasi biayanya tidak valid.');
+      }
+      const task: Omit<FarmTask, 'id'> = {
+        crop_cycle_id: cropCycleId,
+        title,
+        description,
+        task_type: growthStage as FarmTask['task_type'],
+        scheduled_date: scheduledDate,
+        estimated_cost: Math.round(estimatedCost),
+        actual_cost: null,
+        status: 'pending',
+      };
+      return { task, reasoning };
+    });
+    if (suggestions.length !== 4) throw new Error('AI harus menghasilkan empat alternatif kegiatan yang valid.');
+    if (!this.ctx.isDemo && this.ctx.adminClient && draftRows.length !== 4) {
+      const rows = suggestions.map(({ task, reasoning }, index) => ({
+        crop_cycle_id: cropCycleId,
+        farm_id: farm.id,
+        growth_stage: growthStage,
+        context_key: `${contextKey}:${index}`,
+        suggestion_data: { ...task, reasoning, source: 'gemini' },
+        status: 'pending',
+      }));
+      const { data: savedDrafts, error: saveDraftError } = await this.ctx.adminClient
+        .from('phase_suggestions')
+        .upsert(rows, { onConflict: 'crop_cycle_id,growth_stage,context_key' })
+        .select('id, context_key');
+      if (saveDraftError) throw new Error(`Gagal menyimpan cache draft fase: ${saveDraftError.message}`);
+      draftRows = savedDrafts || [];
+    }
+    let proposals: PlanProposal[] = suggestions.map(({ task, reasoning }, index) => ({
+      id: `phase-proposal-${Date.now()}-${index}`,
+      status: 'pending',
+      proposalType: 'phase_suggestion',
+      explanation: reasoning,
+      budgetImpact: task.estimated_cost,
+      remainingBudgetAfter: currentRemainingBudget - task.estimated_cost,
+      changes: [],
+      newTasks: [task],
+      growthStage: growthStage as PlanProposal['growthStage'],
+      contextKey,
+      createdAt: new Date().toISOString(),
+    }));
+
+    if (!this.ctx.isDemo && this.ctx.adminClient) {
+      const rows = proposals.map((proposal, index) => ({
+        agent_run_id: this.ctx.agentRunId,
+        crop_cycle_id: cropCycleId,
+        proposal_data: {
+          proposalType: 'phase_suggestion',
+          contextKey,
+          suggestionIndex: index,
+          task: proposal.newTasks?.[0],
+          remainingBudgetAfter: proposal.remainingBudgetAfter,
+        },
+        explanation: proposal.explanation,
+        status: 'pending',
+      }));
+      const { data, error } = await this.ctx.adminClient
+        .from('plan_proposals')
+        .insert(rows)
+        .select('id, created_at');
+      if (error) throw new Error(`Gagal menyimpan usulan fase: ${error.message}`);
+      proposals = proposals.map((proposal, index) => ({
+        ...proposal,
+        id: data?.[index]?.id || proposal.id,
+        createdAt: data?.[index]?.created_at || proposal.createdAt,
+      }));
+      for (let index = 0; index < proposals.length; index += 1) {
+        const draft = draftRows[index];
+        if (!draft) continue;
+        await this.ctx.adminClient
+          .from('phase_suggestions')
+          .update({ proposal_id: proposals[index].id, status: 'pending', decided_at: null })
+          .eq('id', draft.id);
+      }
+    }
+
+    this.ctx.latestProposals = proposals;
+    this.ctx.latestProposal = proposals[0];
+    return { created: true, cached: false, proposals };
+  }
+
+  private async getCachedPhaseSuggestions(cropCycleId: string, growthStage: string): Promise<Record<string, unknown>> {
+    if (this.ctx.isDemo || !this.ctx.adminClient) return { cached: false };
+    const farms = await this.loadFarms();
+    const cycles = await this.loadCycles(farms.map((farm) => farm.id));
+    const cycle = cycles.find((item) => item.id === cropCycleId);
+    const farm = farms.find((item) => item.id === cycle?.farm_id);
+    if (!cycle || !farm) throw new Error('Siklus budidaya/lahan tidak ditemukan atau bukan milik pengguna.');
+    const [tasks, totalBudget] = await Promise.all([
+      this.loadTasks(cropCycleId),
+      this.loadTotalBudget(cropCycleId),
+    ]);
+    const remainingBudget = calculateBudgetSummary(tasks, totalBudget).remainingBudget;
+    const contextKey = createHash('sha256').update(JSON.stringify({
+      growthStage,
+      variety: cycle.variety,
+      plantingDate: cycle.planting_date,
+      plantCondition: cycle.plant_condition_notes,
+      soil: farm.soil_notes,
+      areaHectares: farm.area_hectares,
+      totalBudget,
+      remainingBudget,
+    })).digest('hex');
+    const { data: drafts, error: draftsError } = await this.ctx.adminClient
+      .from('phase_suggestions')
+      .select('suggestion_data')
+      .eq('crop_cycle_id', cropCycleId)
+      .eq('growth_stage', growthStage)
+      .like('context_key', `${contextKey}:%`)
+      .order('context_key', { ascending: true });
+    if (draftsError) throw new Error(`Gagal memeriksa cache draft fase: ${draftsError.message}`);
+    const geminiDrafts = (drafts || []).filter((row) =>
+      (row.suggestion_data as Record<string, unknown>)?.source === 'gemini'
+    ).slice(0, 4);
+    if (geminiDrafts.length === 4) {
+      const cachedResult = await this.generatePhaseSuggestions(
+        cropCycleId,
+        growthStage,
+        geminiDrafts.map((row) => row.suggestion_data)
+      );
+      return { ...cachedResult, cached: true };
+    }
+    const { data, error } = await this.ctx.adminClient
+      .from('plan_proposals')
+      .select('id, proposal_data, explanation, status, created_at')
+      .eq('crop_cycle_id', cropCycleId)
+      .order('created_at', { ascending: false });
+    if (error) throw new Error(`Gagal memeriksa cache usulan: ${error.message}`);
+    const cached = (data || []).filter((row) => {
+      const proposalData = row.proposal_data as Record<string, unknown>;
+      return proposalData?.proposalType === 'phase_suggestion' && proposalData?.contextKey === contextKey;
+    }).sort((a, b) => Number((a.proposal_data as Record<string, unknown>).suggestionIndex) - Number((b.proposal_data as Record<string, unknown>).suggestionIndex)).slice(0, 4);
+    if (cached.length < 4) return { cached: false };
+    const proposals = cached.map((row) => {
+      const proposalData = row.proposal_data as Record<string, unknown>;
+      const task = proposalData.task as Omit<FarmTask, 'id'>;
+      return {
+        id: row.id,
+        status: row.status === 'applied' ? 'approved' : row.status,
+        proposalType: 'phase_suggestion' as const,
+        explanation: row.explanation,
+        budgetImpact: Number(task.estimated_cost || 0),
+        remainingBudgetAfter: Number(proposalData.remainingBudgetAfter || 0),
+        changes: [],
+        newTasks: [task],
+        growthStage: growthStage as PlanProposal['growthStage'],
+        contextKey,
+        createdAt: row.created_at,
+      } as PlanProposal;
+    });
+    this.ctx.latestProposals = proposals;
+    this.ctx.latestProposal = proposals[0];
+    return { cached: true, proposals };
   }
 
   private summarizeResult(toolName: string, result: Record<string, unknown>): string {
@@ -553,6 +817,10 @@ export class AgentToolExecutor {
         return result.created
           ? 'Menyusun rencana budidaya penuh & alokasi anggaran (pending approval)'
           : 'Rencana awal belum dapat dibuat';
+      case 'generate_phase_suggestions':
+        return result.created
+          ? `Menyimpan ${(result.proposals as unknown[])?.length || 0} alternatif fase sebagai plan_proposals (pending approval)`
+          : 'Saran fase belum dapat dibuat';
       case 'save_schedule':
         return 'Diblokir oleh gerbang Human-in-the-Loop';
       default:

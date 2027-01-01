@@ -90,7 +90,7 @@ export interface ProposalChangeItem {
 export interface PlanProposal {
   id: string;
   status: 'pending' | 'approved' | 'rejected';
-  proposalType?: 'reschedule' | 'initial_plan';
+  proposalType?: 'reschedule' | 'initial_plan' | 'phase_suggestion';
   explanation: string;
   budgetImpact: number;
   remainingBudgetAfter: number;
@@ -98,5 +98,7 @@ export interface PlanProposal {
   newBudget?: number;
   newCycle?: CropCycle;
   newTasks?: Array<Omit<FarmTask, 'id'>>;
+  growthStage?: GrowthStage;
+  contextKey?: string;
   createdAt: string;
 }

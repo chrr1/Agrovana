@@ -81,6 +81,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     .from('plan_proposals')
     .update({ status: 'rejected' })
     .eq('id', proposalId);
+  await adminClient
+    .from('phase_suggestions')
+    .update({ status: 'rejected', decided_at: decidedAt })
+    .eq('proposal_id', proposalId);
 
   return sendJson(res, 200, {
     proposalId,

@@ -1,3 +1,4 @@
+-- Cache draft Gemini per fase. Approval tetap menggunakan plan_proposals/approvals.
 create table if not exists public.phase_suggestions (
   id uuid primary key default gen_random_uuid(),
   crop_cycle_id uuid not null references public.crop_cycles(id) on delete cascade,
@@ -6,6 +7,7 @@ create table if not exists public.phase_suggestions (
   context_key text not null,
   suggestion_data jsonb not null,
   status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  proposal_id uuid unique references public.plan_proposals(id) on delete set null,
   created_at timestamptz not null default now(),
   decided_at timestamptz,
   unique (crop_cycle_id, growth_stage, context_key)

@@ -981,6 +981,7 @@ export default function App() {
               onUpdateTaskStatus={handleUpdateTaskStatus}
               isDemo={user.isDemo}
               onSuggestionTaskCreated={(task) => setTasks((prev) => [...prev, task])}
+              totalBudget={totalBudget}
             />
           )}
           {activePage === 'weather' && (

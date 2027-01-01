@@ -8,9 +8,9 @@ Aplikasi web berbasis **Agentic AI** dan **Human-AI Collaboration** untuk memban
 
 ## Key Features
 
-- **Agentic AI Orchestration (Gemini Function Calling):** Agen AI menjalankan serangkaian *tools* tervalidasi backend (`get_farm_data`, `get_crop_cycle`, `get_farm_schedule`, `get_weather_forecast`, `evaluate_schedule`, `check_budget`, `generate_plan_proposal`, `generate_initial_plan`, `validate_plan`, `save_schedule`).
+- **Agentic AI Orchestration (Gemini Function Calling):** Agen AI menjalankan *tools* backend, termasuk `generate_phase_suggestions`, melalui `executor` dan `orchestrator`.
 - **Human-in-the-Loop Approval Gate:** Agen tidak pernah mengubah jadwal permanen secara sepihak. Setiap usulan ditampilkan dalam perbandingan jadwal lama vs. baru beserta alasan dan dampak anggaran—dan petani dapat mengubah tanggal/biaya sebelum menyetujui atau menolak.
-- **Saran Kegiatan AI per Fase:** Rekomendasi alternatif kegiatan budidaya per fase pertumbuhan berbasis Gemini AI dengan cache terstruktur (`phase_suggestions`).
+- **Saran Kegiatan AI per Fase:** Gemini membuat empat alternatif per fase. Hasil mentah dicache di `phase_suggestions` untuk menekan pemanggilan token; tiap alternatif juga memiliki `plan_proposals` untuk keputusan approve/reject.
 - **Interactive Farm Map:** Peta OpenStreetMap interaktif berbasis Leaflet untuk memvisualisasikan lokasi lahan dan memilih koordinat sawah.
 - **Weather-Aware Scheduling:** Integrasi data prakiraan cuaca **BMKG** dan data historis **NASA POWER** dengan *snapshot caching* di database.
 - **Budget Guardrails:** Validasi total estimasi biaya terhadap sisa anggaran budidaya sebelum perubahan disimpan.
@@ -76,7 +76,7 @@ VITE_DEMO_PASSWORD=AgrovanaDemo2026!
    ```
 
 3. **Terapkan skema database Supabase:**
-   Jalankan file SQL di `supabase/migrations/001_initial_schema.sql` dan `supabase/migrations/002_phase_suggestions.sql` melalui **Supabase SQL Editor**.
+   Jalankan migrasi SQL di `supabase/migrations` secara berurutan melalui **Supabase SQL Editor**. `phase_suggestions` menyimpan cache draft Gemini; `plan_proposals` dan `approvals` menangani keputusan serta jadwal hasil persetujuan.
 
 4. **Jalankan server pengembangan:**
    ```bash
@@ -87,6 +87,8 @@ VITE_DEMO_PASSWORD=AgrovanaDemo2026!
    ```bash
    npm run build
    ```
+
+Server Vite lokal meneruskan seluruh `/api/*` ke router Vercel Functions yang sama dengan deployment. Saran fase memerlukan `GEMINI_API_KEY` dan kredensial server Supabase di `.env.local`; tanpa Gemini, permintaan gagal dengan pesan error dan tidak diganti template.
 
 ---
 

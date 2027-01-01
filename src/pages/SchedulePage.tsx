@@ -5,10 +5,11 @@ import type {
   Farm,
   FarmTask,
   GrowthStage,
+  PlanProposal,
   TaskStatus,
 } from '../types/agrovana';
 import { formatRupiah, GROWTH_STAGES } from '../data/mockData';
-import { decidePhaseSuggestionApi, requestPhaseSuggestionApi, type PhaseSuggestion } from '../lib/api';
+import { approveProposalApi, rejectProposalApi, runAgentChatApi } from '../lib/api';
 
 interface SchedulePageProps {
   activeFarm?: Farm;
@@ -23,6 +24,7 @@ interface SchedulePageProps {
   onUpdateTaskStatus: (taskId: string, status: TaskStatus) => void;
   isDemo: boolean;
   onSuggestionTaskCreated: (task: FarmTask) => void;
+  totalBudget: number;
 }
 
 const STATUS_BADGE: Record<TaskStatus, { label: string; className: string }> = {
@@ -81,6 +83,7 @@ export function SchedulePage({
   onUpdateTaskStatus,
   isDemo,
   onSuggestionTaskCreated,
+  totalBudget,
 }: SchedulePageProps) {
   const [showNewCycleForm, setShowNewCycleForm] = useState(false);
   const cycleTasks = tasks;
@@ -101,7 +104,7 @@ export function SchedulePage({
   const [cost, setCost] = useState('350000');
   const [taskType, setTaskType] = useState<FarmTask['task_type']>('pemeliharaan');
   const [addingTask, setAddingTask] = useState(false);
-  const [suggestions, setSuggestions] = useState<PhaseSuggestion[]>([]);
+  const [suggestions, setSuggestions] = useState<PlanProposal[]>([]);
   const [suggestionStage, setSuggestionStage] = useState<GrowthStage>(
     activeCycle?.current_growth_stage || 'persiapan_lahan'
   );
@@ -129,25 +132,32 @@ export function SchedulePage({
     setSuggestionLoading(true);
     setSuggestionError('');
     try {
-      const generated = await requestPhaseSuggestionApi(activeCycle.id, stage, isDemo, isDemo && activeFarm ? { cycle: activeCycle, farm: { id: activeFarm.id, area_hectares: activeFarm.area_hectares, soil_notes: activeFarm.soil_notes } } : undefined);
-      setSuggestions(generated);
+      const response = await runAgentChatApi({
+        prompt: `[PHASE_SUGGESTIONS] growthStage=${stage}. Buat empat alternatif kegiatan berbeda. Pertimbangkan kondisi tanaman dan lahan serta luas lahan saat memperkirakan biaya. Simpan sebagai proposal yang menunggu keputusan petani.`,
+        farmId: activeFarm?.id,
+        cropCycleId: activeCycle.id,
+        isDemo,
+        demoContext: { farms: activeFarm ? [activeFarm] : [], cycles: [activeCycle], tasks, totalBudget },
+      });
+      if (response.status === 'failed') throw new Error(response.warning || response.reply);
+      setSuggestions(response.proposals.filter((item) => item.proposalType === 'phase_suggestion'));
     } catch (err) { setSuggestionError(err instanceof Error ? err.message : 'Gagal meminta saran.'); }
     finally { setSuggestionLoading(false); }
   };
 
-  const decideSuggestion = async (suggestion: PhaseSuggestion, decision: 'approved' | 'rejected') => {
+  const decideSuggestion = async (suggestion: PlanProposal, decision: 'approved' | 'rejected') => {
     if (!activeCycle || suggestionLoading) return;
     setSuggestionLoading(true);
     setSuggestionError('');
     try {
-      const data = suggestion.suggestion_data;
-      if (isDemo) {
-        if (decision === 'approved') onAddTask({ crop_cycle_id: activeCycle.id, title: data.title, description: data.description, task_type: data.task_type, scheduled_date: data.scheduled_date, estimated_cost: data.estimated_cost, actual_cost: null, status: 'pending' });
-        setSuggestions((prev) => prev.map((item) => item.id === suggestion.id ? { ...item, status: decision } : item));
+      if (decision === 'approved') {
+        const result = await approveProposalApi({ proposalId: suggestion.id, notes: '', isDemo });
+        if (result.createdTasks?.length) result.createdTasks.forEach(onSuggestionTaskCreated);
+        else if (isDemo && suggestion.newTasks?.[0]) await onAddTask(suggestion.newTasks[0]);
+        setSuggestions((prev) => prev.map((item) => item.id === suggestion.id ? { ...item, status: 'approved' } : item));
       } else {
-        const result = await decidePhaseSuggestionApi(suggestion.id, decision, false);
-        if (result.task) onSuggestionTaskCreated(result.task);
-        setSuggestions((prev) => prev.map((item) => item.id === suggestion.id ? result.suggestion : item));
+        await rejectProposalApi({ proposalId: suggestion.id, notes: '', isDemo });
+        setSuggestions((prev) => prev.map((item) => item.id === suggestion.id ? { ...item, status: 'rejected' } : item));
       }
     } catch (err) { setSuggestionError(err instanceof Error ? err.message : 'Gagal menyimpan keputusan.'); }
     finally { setSuggestionLoading(false); }
@@ -432,11 +442,15 @@ export function SchedulePage({
         </div>
         {suggestionError && <p className="text-xs text-red-600">{suggestionError}</p>}
         {suggestions.length > 0 && <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {suggestions.map((suggestion, index) => <article key={suggestion.id} className="p-4 rounded-xl bg-[#f8fafc] border border-[#e0e8f0] space-y-2">
-            <div className="flex flex-wrap justify-between gap-2"><div><p className="text-[11px] font-semibold text-[#16a34a]">Alternatif {index + 1} · {GROWTH_STAGES.find((s) => s.key === suggestion.growth_stage)?.label} · {suggestion.suggestion_data.source === 'gemini' ? 'Dibuat Gemini AI' : ''}</p><p className="text-sm font-semibold text-[#101318] mt-0.5">{suggestion.suggestion_data.title}</p><p className="text-[11px] text-[#64758c]">{suggestion.suggestion_data.scheduled_date}</p></div><span className="text-sm font-semibold text-[#16a34a]">{formatRupiah(suggestion.suggestion_data.estimated_cost)}</span></div>
-            <p className="text-xs text-[#586c85]">{suggestion.suggestion_data.description}</p><p className="text-[11px] text-[#586c85]">{suggestion.suggestion_data.reasoning}</p>
-            {suggestion.status === 'pending' ? <div className="flex flex-wrap gap-2 pt-1"><button type="button" disabled={suggestionLoading} onClick={() => void decideSuggestion(suggestion, 'approved')} className="px-3 py-2 rounded-lg bg-[#16a34a] text-white text-xs font-medium inline-flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5" />Setujui & Buat Jadwal</button><button type="button" disabled={suggestionLoading} onClick={() => void decideSuggestion(suggestion, 'rejected')} className="px-3 py-2 rounded-lg bg-white border border-red-200 text-red-600 text-xs font-medium inline-flex items-center gap-1.5"><X className="w-3.5 h-3.5" />Buang</button></div> : <p className="text-xs font-medium text-[#64758c]">{suggestion.status === 'approved' ? 'Disetujui dan dibuat sebagai jadwal.' : 'Saran dibuang.'}</p>}
-          </article>)}
+          {suggestions.map((suggestion, index) => {
+            const task = suggestion.newTasks?.[0];
+            if (!task) return null;
+            return <article key={suggestion.id} className="p-4 rounded-xl bg-[#f8fafc] border border-[#e0e8f0] space-y-2">
+              <div className="flex flex-wrap justify-between gap-2"><div><p className="text-[11px] font-semibold text-[#16a34a]">Alternatif {index + 1} · {GROWTH_STAGES.find((s) => s.key === suggestion.growthStage)?.label} · Dibuat Gemini AI</p><p className="text-sm font-semibold text-[#101318] mt-0.5">{task.title}</p><p className="text-[11px] text-[#64758c]">{task.scheduled_date}</p></div><span className="text-sm font-semibold text-[#16a34a]">{formatRupiah(task.estimated_cost)}</span></div>
+              <p className="text-xs text-[#586c85]">{task.description}</p><p className="text-[11px] text-[#586c85]">{suggestion.explanation}</p><p className={`text-[11px] font-medium ${suggestion.remainingBudgetAfter < 0 ? 'text-red-600' : 'text-[#16a34a]'}`}>Sisa anggaran setelah kegiatan: {formatRupiah(suggestion.remainingBudgetAfter)}</p>
+              {suggestion.status === 'pending' ? <div className="flex flex-wrap gap-2 pt-1"><button type="button" disabled={suggestionLoading} onClick={() => void decideSuggestion(suggestion, 'approved')} className="px-3 py-2 rounded-lg bg-[#16a34a] text-white text-xs font-medium inline-flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5" />Setujui & Buat Jadwal</button><button type="button" disabled={suggestionLoading} onClick={() => void decideSuggestion(suggestion, 'rejected')} className="px-3 py-2 rounded-lg bg-white border border-red-200 text-red-600 text-xs font-medium inline-flex items-center gap-1.5"><X className="w-3.5 h-3.5" />Buang</button></div> : <p className="text-xs font-medium text-[#64758c]">{suggestion.status === 'approved' ? 'Disetujui dan dibuat sebagai jadwal.' : 'Saran dibuang.'}</p>}
+            </article>;
+          })}
         </div>}
         <p className="text-[11px] text-[#64758c]">Referensi: <a className="text-[#16a34a] underline" href="https://repository.pertanian.go.id/server/api/core/bitstreams/66d729ac-1386-437e-b472-bc64d8a81084/content" target="_blank" rel="noreferrer">Panduan persemaian padi Kementan</a> · <a className="text-[#16a34a] underline" href="https://ppid.pertanian.go.id/doc/64/panduan-teknologi-budidaya-padi-sri.pdf" target="_blank" rel="noreferrer">Panduan teknologi budidaya padi SRI</a> · <a className="text-[#16a34a] underline" href="https://www.pertanian.go.id/" target="_blank" rel="noreferrer">Kementerian Pertanian</a></p>
       </section>

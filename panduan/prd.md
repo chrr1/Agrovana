@@ -311,8 +311,21 @@ AI Agent menggunakan Gemini API dengan Function Calling untuk menjalankan serang
 | `evaluate_schedule` | Mengevaluasi jadwal terhadap kondisi |
 | `check_budget` | Memeriksa anggaran |
 | `generate_plan_proposal` | Membuat usulan jadwal baru |
+| `generate_phase_suggestions` | Menyimpan empat alternatif kegiatan fase sebagai empat proposal pending |
 | `validate_plan` | Memeriksa kelayakan usulan |
 | `save_schedule` | Menyimpan perubahan yang telah disetujui |
+
+### Saran Kegiatan per Fase
+
+Saran kegiatan fase menggunakan workflow Agent yang sama dengan proposal jadwal lainnya:
+
+1. UI mengirim permintaan bertanda `[PHASE_SUGGESTIONS]` ke `POST /api/agent/chat`.
+2. `orchestrator` meminta `executor` memeriksa cache `phase_suggestions` berdasarkan siklus, fase, varietas, tanggal tanam, kondisi tanaman, kondisi lahan, luas lahan, dan anggaran. Jika empat draft dengan konteks tersebut sudah ada, hasil dikembalikan tanpa memanggil Gemini.
+3. Jika belum ada, Gemini memakai `get_farm_data`, `get_crop_cycle`, dan `check_budget`, lalu memanggil tool `generate_phase_suggestions` dengan empat alternatif kegiatan dan estimasi biaya per luas lahan serta dampak terhadap sisa anggaran.
+4. `executor` memvalidasi masukan dan menyimpan tiap alternatif sebagai baris `plan_proposals` berstatus `pending`.
+5. Tiap draft ditautkan ke `plan_proposals` dan memakai endpoint `POST /api/agent/proposals/:id/approve` atau `/reject`. Persetujuan membuat satu `farm_task`; penolakan menyimpan keputusan tanpa membuat jadwal.
+
+Tidak ada endpoint API khusus untuk saran fase. `phase_suggestions` hanya menjadi cache draft Gemini; `plan_proposals` dan `approvals` tetap menjadi alur persetujuan resmi. Demo memakai konteks simulasi dan keputusan lokal; akun terautentikasi menyimpan cache, usulan, dan keputusan di database.
 
 ### Contoh Agent Workflow
 
@@ -657,7 +670,7 @@ Menyimpan riwayat eksekusi Agent.
 - completed_at
 
 ### plan_proposals
-Menyimpan usulan perubahan.
+Menyimpan usulan perubahan jadwal, rencana awal, dan alternatif kegiatan fase.
 
 - id (UUID, PK)
 - agent_run_id (UUID, FK)
@@ -668,6 +681,22 @@ Menyimpan usulan perubahan.
 - expires_at
 - created_at
 - updated_at
+
+Untuk saran fase, `proposal_data` memuat `proposalType: "phase_suggestion"`, `contextKey`, indeks alternatif, dan satu objek `task`. Setiap alternatif adalah baris proposal terpisah agar status persetujuan dapat dikelola sendiri. `contextKey` dihitung dari konteks budidaya untuk menghindari panggilan Gemini berulang.
+
+### phase_suggestions
+Menyimpan hasil Gemini per alternatif sebagai cache agar konteks yang sama tidak memanggil Gemini ulang.
+
+- id (UUID, PK)
+- crop_cycle_id (UUID, FK)
+- farm_id (UUID, FK)
+- growth_stage
+- context_key (fingerprint konteks + indeks alternatif)
+- suggestion_data (JSONB)
+- status (pending, approved, rejected)
+- proposal_id (UUID, FK ke `plan_proposals`)
+- created_at
+- decided_at
 
 ### approvals
 Menyimpan keputusan pengguna.

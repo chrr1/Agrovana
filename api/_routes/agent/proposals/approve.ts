@@ -70,11 +70,53 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const proposalData = proposal.proposal_data as {
-    proposalType?: 'reschedule' | 'initial_plan';
+    proposalType?: 'reschedule' | 'initial_plan' | 'phase_suggestion';
     newBudget?: number;
     newTasks?: Array<Omit<FarmTask, 'id'>>;
+    task?: Omit<FarmTask, 'id'>;
     changes?: ProposalChangeItem[];
   };
+
+  if (proposalData?.proposalType === 'phase_suggestion') {
+    const taskData = proposalData.task;
+    if (!taskData || taskData.crop_cycle_id !== proposal.crop_cycle_id || !taskData.title || !/^\d{4}-\d{2}-\d{2}$/.test(taskData.scheduled_date) || !Number.isFinite(taskData.estimated_cost) || taskData.estimated_cost < 0) {
+      return sendError(res, 422, 'Data usulan kegiatan per fase tidak valid.');
+    }
+    const { data: createdTask, error: taskError } = await adminClient
+      .from('farm_tasks')
+      .insert({ ...taskData, crop_cycle_id: proposal.crop_cycle_id, actual_cost: null, status: 'pending' })
+      .select('*')
+      .single();
+    if (taskError) return sendError(res, 500, 'Gagal membuat jadwal dari saran fase.', taskError.message);
+
+    const decidedAt = new Date().toISOString();
+    await adminClient.from('approvals').insert({
+      proposal_id: proposalId,
+      user_id: auth.userId,
+      decision: 'approved',
+      notes: notes || null,
+      decided_at: decidedAt,
+    });
+    const { error: applyError } = await adminClient
+      .from('plan_proposals')
+      .update({ status: 'applied' })
+      .eq('id', proposalId)
+      .eq('status', 'pending');
+    if (applyError) return sendError(res, 500, 'Kegiatan dibuat tetapi status proposal gagal diperbarui.', applyError.message);
+    await adminClient
+      .from('phase_suggestions')
+      .update({ status: 'approved', decided_at: decidedAt })
+      .eq('proposal_id', proposalId);
+    return sendJson(res, 200, {
+      proposalId,
+      proposalType: 'phase_suggestion',
+      status: 'applied',
+      decision: 'approved',
+      createdTasks: [createdTask as FarmTask],
+      cropCycleId: proposal.crop_cycle_id,
+      appliedAt: decidedAt,
+    });
+  }
 
   if (proposalData?.proposalType === 'initial_plan') {
     const newTasks = Array.isArray(proposalData.newTasks)

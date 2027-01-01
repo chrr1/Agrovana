@@ -2,6 +2,33 @@ import { Type, type FunctionDeclaration } from '@google/genai';
 
 export const AGROVANA_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   {
+    name: 'generate_phase_suggestions',
+    description: 'Menyimpan empat alternatif kegiatan untuk fase budidaya tertentu sebagai empat plan_proposals pending. Panggil hanya untuk permintaan saran kegiatan per fase; setiap alternatif harus berbeda dan tetap menunggu persetujuan petani.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        cropCycleId: { type: Type.STRING, description: 'ID siklus budidaya yang dipilih petani.' },
+        growthStage: { type: Type.STRING, description: 'Fase: persiapan_lahan, persemaian, penanaman, vegetatif, reproduktif, pematangan, atau panen.' },
+        suggestions: {
+          type: Type.ARRAY,
+          description: 'Empat alternatif kegiatan yang berbeda, estimasi total biaya untuk luas lahan, tanggal, alasan, dan asumsi.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              description: { type: Type.STRING },
+              scheduled_date: { type: Type.STRING, description: 'Format YYYY-MM-DD.' },
+              estimated_cost: { type: Type.NUMBER, description: 'Estimasi biaya total dalam Rupiah untuk luas lahan pengguna.' },
+              reasoning: { type: Type.STRING, description: 'Alasan yang mengacu pada kondisi tanaman, kondisi lahan, luas lahan, fase, dan asumsi.' },
+            },
+            required: ['title', 'description', 'scheduled_date', 'estimated_cost', 'reasoning'],
+          },
+        },
+      },
+      required: ['cropCycleId', 'growthStage', 'suggestions'],
+    },
+  },
+  {
     name: 'get_farm_data',
     description:
       'Mengambil informasi lahan pertanian milik petani (nama, lokasi, koordinat, luas ha, catatan tanah).',
