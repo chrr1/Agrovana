@@ -19,6 +19,7 @@ interface SchedulePageProps {
     cycle: Omit<CropCycle, 'id'>,
     generateInitialTasks: boolean
   ) => Promise<void> | void;
+  onUpdateCycle: (cycleId: string, updates: Pick<CropCycle, 'variety' | 'planting_date' | 'plant_condition_notes'>) => Promise<void> | void;
   onUpdateCycleStage: (cycleId: string, stage: GrowthStage) => Promise<void> | void;
   onAddTask: (task: Omit<FarmTask, 'id'>) => Promise<void> | void;
   onUpdateTaskStatus: (taskId: string, status: TaskStatus) => void;
@@ -78,6 +79,7 @@ export function SchedulePage({
   activeCycle,
   tasks,
   onCreateCycle,
+  onUpdateCycle,
   onUpdateCycleStage,
   onAddTask,
   onUpdateTaskStatus,
@@ -86,6 +88,7 @@ export function SchedulePage({
   totalBudget,
 }: SchedulePageProps) {
   const [showNewCycleForm, setShowNewCycleForm] = useState(false);
+  const [editingCycle, setEditingCycle] = useState(false);
   const cycleTasks = tasks;
 
   // Cycle form state
@@ -115,6 +118,12 @@ export function SchedulePage({
     setSuggestionStage(activeCycle?.current_growth_stage || 'persiapan_lahan');
     setSuggestions([]);
     setSuggestionError('');
+    if (activeCycle) {
+      setVariety(activeCycle.variety);
+      setPlantingDate(activeCycle.planting_date);
+      setInitialStage(activeCycle.current_growth_stage);
+      setPlantNotes(activeCycle.plant_condition_notes || '');
+    }
   }, [activeCycle?.id, activeCycle?.current_growth_stage]);
 
   const currentStageIndex = GROWTH_STAGES.findIndex(
@@ -168,6 +177,16 @@ export function SchedulePage({
     if (!activeFarm || !variety.trim() || creatingCycle) return;
     setCreatingCycle(true);
     try {
+      if (editingCycle && activeCycle) {
+        await onUpdateCycle(activeCycle.id, {
+          variety: variety.trim(),
+          planting_date: plantingDate,
+          plant_condition_notes: plantNotes.trim(),
+        });
+        setEditingCycle(false);
+        setSuggestions([]);
+        return;
+      }
       await onCreateCycle(
         {
           farm_id: activeFarm.id,
@@ -181,6 +200,7 @@ export function SchedulePage({
         autoGenerateTasks
       );
       setShowNewCycleForm(false);
+      setEditingCycle(false);
       setPlantNotes('');
     } finally {
       setCreatingCycle(false);
@@ -237,10 +257,33 @@ export function SchedulePage({
             </span>
           )}
 
+          {activeCycle && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowNewCycleForm(false);
+                setEditingCycle((open) => {
+                  if (!open) {
+                    setVariety(activeCycle.variety);
+                    setPlantingDate(activeCycle.planting_date);
+                    setPlantNotes(activeCycle.plant_condition_notes || '');
+                  }
+                  return !open;
+                });
+              }}
+              className="h-9 px-3.5 bg-white border border-[#cfdbe7] text-xs font-medium rounded-lg inline-flex items-center gap-1.5 hover:border-[#16a34a] hover:text-[#16a34a]"
+            >
+              <Sprout className="w-3.5 h-3.5" />
+              <span>{editingCycle ? 'Tutup Edit' : 'Edit Siklus'}</span>
+            </button>
+          )}
           {activeFarm && (
             <button
               type="button"
-              onClick={() => setShowNewCycleForm((prev) => !prev)}
+              onClick={() => {
+                setEditingCycle(false);
+                setShowNewCycleForm((open) => !open);
+              }}
               className="h-9 px-3.5 bg-[#16a34a] text-white text-xs font-medium rounded-lg inline-flex items-center gap-1.5 hover:bg-[#15803d]"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -250,8 +293,8 @@ export function SchedulePage({
         </div>
       </div>
 
-      {/* Form Buat Siklus Budidaya Baru */}
-      {activeFarm && (!activeCycle || showNewCycleForm) && (
+      {/* Form edit siklus aktif atau buat siklus baru */}
+      {activeFarm && (!activeCycle || showNewCycleForm || editingCycle) && (
         <form
           onSubmit={handleCreateCycleSubmit}
           className="bg-white rounded-xl border border-[#16a34a]/40 p-5 space-y-4"
@@ -259,10 +302,10 @@ export function SchedulePage({
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-sm font-semibold text-[#101318]">
-                Buat Siklus Budidaya Baru ({activeFarm.name})
+                {editingCycle ? `Edit Siklus Aktif (${activeFarm.name})` : `Buat Siklus Budidaya Baru (${activeFarm.name})`}
               </h2>
               <p className="text-xs text-[#64758c] mt-0.5">
-                Tentukan varietas dan tanggal tanam untuk menyusun jadwal budidaya padi.
+                {editingCycle ? 'Perbarui varietas, tanggal tanam, atau catatan kondisi tanaman pada siklus ini.' : 'Tentukan varietas dan tanggal tanam untuk menyusun jadwal budidaya padi.'}
               </p>
             </div>
           </div>
@@ -295,7 +338,7 @@ export function SchedulePage({
               />
             </div>
 
-            <div>
+            {!editingCycle && <div>
               <label className="block text-xs font-medium text-[#101318] mb-1">
                 Fase Saat Ini
               </label>
@@ -310,7 +353,7 @@ export function SchedulePage({
                   </option>
                 ))}
               </select>
-            </div>
+            </div>}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
@@ -322,7 +365,7 @@ export function SchedulePage({
               className="w-full h-9 px-3 text-sm border border-[#cfdbe7] rounded-lg focus:outline-none focus:border-[#16a34a]"
             />
 
-            <label className="inline-flex items-center gap-2 text-xs text-[#101318] cursor-pointer">
+            {!editingCycle && <label className="inline-flex items-center gap-2 text-xs text-[#101318] cursor-pointer">
               <input
                 type="checkbox"
                 checked={autoGenerateTasks}
@@ -330,7 +373,7 @@ export function SchedulePage({
                 className="rounded border-[#cfdbe7] text-[#16a34a] focus:ring-[#16a34a]"
               />
               <span>Buat 6 jadwal kegiatan awal otomatis (referensi Kementan RI)</span>
-            </label>
+            </label>}
           </div>
 
           <div className="flex justify-end">
@@ -340,7 +383,7 @@ export function SchedulePage({
               className="h-9 px-4 bg-[#16a34a] text-white text-xs font-medium rounded-lg hover:bg-[#15803d] inline-flex items-center gap-1.5 disabled:opacity-60"
             >
               <Sprout className="w-3.5 h-3.5" />
-              <span>{creatingCycle ? 'Menyimpan...' : 'Mulai Siklus Budidaya'}</span>
+              <span>{creatingCycle ? 'Menyimpan...' : editingCycle ? 'Simpan Perubahan Siklus' : 'Mulai Siklus Budidaya'}</span>
             </button>
           </div>
         </form>

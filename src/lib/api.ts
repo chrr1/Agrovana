@@ -94,6 +94,22 @@ export async function createCropCycleApi(
   return data.cropCycle;
 }
 
+export async function updateCropCycleApi(
+  cycleId: string,
+  updates: Pick<CropCycle, 'variety' | 'planting_date' | 'plant_condition_notes'>,
+  isDemo: boolean
+): Promise<CropCycle> {
+  const headers = await buildAuthHeaders(isDemo);
+  const res = await fetch(`/api/crop-cycles/${encodeURIComponent(cycleId)}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify(updates),
+  });
+  const data = await res.json().catch(() => ({})) as { cropCycle?: CropCycle; error?: string };
+  if (!res.ok || !data.cropCycle) throw new Error(data.error || `HTTP ${res.status}`);
+  return data.cropCycle;
+}
+
 export async function updateCropCycleStageApi(
   cycleId: string,
   current_growth_stage: CropCycle['current_growth_stage'],

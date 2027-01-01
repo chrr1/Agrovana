@@ -45,6 +45,7 @@ import {
   rejectProposalApi,
   runAgentChatApi,
   updateBudgetApi,
+  updateCropCycleApi,
   updateCropCycleStageApi,
   updateScheduleTaskStatusApi,
   type EditedProposalChange,
@@ -437,12 +438,20 @@ export default function App() {
     generateInitialTasks: boolean
   ) => {
     let createdCycle: CropCycle = { ...newCycle, id: `cycle-${Date.now()}` };
+    const closingActiveCycleIds = cycles
+      .filter((cycle) => cycle.farm_id === newCycle.farm_id && cycle.status === 'active')
+      .map((cycle) => cycle.id);
 
     if (!user.isDemo) {
       try {
         createdCycle = await createCropCycleApi(newCycle, false);
       } catch {
         if (supabase) {
+          await supabase
+            .from('crop_cycles')
+            .update({ status: 'completed' })
+            .eq('farm_id', newCycle.farm_id)
+            .eq('status', 'active');
           const { data: inserted } = await supabase
             .from('crop_cycles')
             .insert(newCycle)
@@ -450,12 +459,23 @@ export default function App() {
             .single();
           if (inserted) {
             createdCycle = inserted as CropCycle;
+          } else if (closingActiveCycleIds.length > 0) {
+            await supabase
+              .from('crop_cycles')
+              .update({ status: 'active' })
+              .in('id', closingActiveCycleIds);
           }
         }
       }
     }
 
-    setCycles((prev) => [createdCycle, ...prev]);
+    setCycles((prev) => [
+      createdCycle,
+      ...prev.map((cycle) => closingActiveCycleIds.includes(cycle.id)
+        ? { ...cycle, status: 'completed' as const }
+        : cycle),
+    ]);
+    setTotalBudget(0);
 
     if (generateInitialTasks) {
       const templates: Array<Omit<FarmTask, 'id' | 'crop_cycle_id'>> = [
@@ -546,6 +566,35 @@ export default function App() {
       setTasks((prev) => [...prev, ...createdTasks]);
     }
     showToast('success', `Siklus budidaya ${createdCycle.variety} berhasil dibuat.`);
+  };
+
+  const handleUpdateCropCycle = async (
+    cycleId: string,
+    updates: Pick<CropCycle, 'variety' | 'planting_date' | 'plant_condition_notes'>
+  ) => {
+    let updatedCycle: CropCycle | null = null;
+    try {
+      const result = await updateCropCycleApi(cycleId, updates, user.isDemo);
+      const existing = cycles.find((cycle) => cycle.id === cycleId);
+      updatedCycle = existing ? { ...existing, ...result, ...updates } : result;
+    } catch {
+      if (supabase && !user.isDemo) {
+        const { data } = await supabase
+          .from('crop_cycles')
+          .update(updates)
+          .eq('id', cycleId)
+          .select('*')
+          .single();
+        if (data) updatedCycle = data as CropCycle;
+      }
+    }
+    if (!updatedCycle) {
+      const existing = cycles.find((cycle) => cycle.id === cycleId);
+      if (!existing) return;
+      updatedCycle = { ...existing, ...updates };
+    }
+    setCycles((prev) => prev.map((cycle) => cycle.id === cycleId ? updatedCycle! : cycle));
+    showToast('success', 'Data siklus budidaya diperbarui.');
   };
 
   const handleUpdateCycleStage = async (cycleId: string, stage: GrowthStage) => {
@@ -739,6 +788,11 @@ export default function App() {
         const existingCycle = cycles.find((c) => c.id === activeCycleObj?.id);
         if (!existingCycle) {
           const { id: _tempId, ...cyclePayload } = activeCycleObj;
+          await supabase
+            .from('crop_cycles')
+            .update({ status: 'completed' })
+            .eq('farm_id', activeCycleObj.farm_id)
+            .eq('status', 'active');
           const { data: insertedCycle } = await supabase
             .from('crop_cycles')
             .insert(cyclePayload)
@@ -750,6 +804,12 @@ export default function App() {
           }
         } else {
           persistedCycleId = existingCycle.id;
+          await supabase
+            .from('crop_cycles')
+            .update({ status: 'completed' })
+            .eq('farm_id', existingCycle.farm_id)
+            .eq('status', 'active')
+            .neq('id', persistedCycleId);
           await supabase
             .from('crop_cycles')
             .update({ status: 'active' })
@@ -771,9 +831,16 @@ export default function App() {
       if (activeCycleObj) {
         setCycles((prev) => {
           const exists = prev.some((c) => c.id === activeCycleObj!.id);
-          return exists
+          const nextCycles = exists
             ? prev.map((c) => (c.id === activeCycleObj!.id ? activeCycleObj! : c))
             : [activeCycleObj!, ...prev];
+          return nextCycles.map((cycle) =>
+            cycle.farm_id === activeCycleObj!.farm_id &&
+            cycle.id !== activeCycleObj!.id &&
+            cycle.status === 'active'
+              ? { ...cycle, status: 'completed' as const }
+              : cycle
+          );
         });
       }
 
@@ -976,6 +1043,7 @@ export default function App() {
               activeCycle={activeCycle}
               tasks={activeFarmTasks}
               onCreateCycle={handleCreateCropCycle}
+              onUpdateCycle={handleUpdateCropCycle}
               onUpdateCycleStage={handleUpdateCycleStage}
               onAddTask={handleAddTask}
               onUpdateTaskStatus={handleUpdateTaskStatus}

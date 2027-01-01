@@ -71,6 +71,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return sendError(res, 404, 'Lahan tidak ditemukan atau bukan milik pengguna.');
     }
 
+    let previousActiveIds: string[] = [];
+    if (parsed.data.status === 'active') {
+      const { data: activeCycles, error: activeError } = await adminClient
+        .from('crop_cycles')
+        .select('id')
+        .eq('farm_id', parsed.data.farm_id)
+        .eq('status', 'active');
+      if (activeError) return sendError(res, 500, 'Gagal memeriksa siklus aktif.', activeError.message);
+      previousActiveIds = (activeCycles || []).map((cycle) => cycle.id);
+      if (previousActiveIds.length > 0) {
+        const { error: closeError } = await adminClient
+          .from('crop_cycles')
+          .update({ status: 'completed' })
+          .in('id', previousActiveIds);
+        if (closeError) return sendError(res, 500, 'Gagal menutup siklus sebelumnya.', closeError.message);
+      }
+    }
+
     const { data, error } = await adminClient
       .from('crop_cycles')
       .insert(parsed.data)
@@ -78,6 +96,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .single();
 
     if (error) {
+      if (previousActiveIds.length > 0) {
+        await adminClient
+          .from('crop_cycles')
+          .update({ status: 'active' })
+          .in('id', previousActiveIds)
+          .eq('status', 'completed');
+      }
       return sendError(res, 500, 'Gagal membuat siklus budidaya.', error.message);
     }
     return sendJson(res, 201, { cropCycle: data });

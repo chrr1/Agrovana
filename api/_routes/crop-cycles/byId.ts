@@ -40,15 +40,35 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     });
   }
 
-  const { data: existing } = await adminClient
+  const { data: existing, error: existingError } = await adminClient
     .from('crop_cycles')
-    .select('id, farms!inner(user_id)')
+    .select('id, farm_id, farms!inner(user_id)')
     .eq('id', cycleId)
     .eq('farms.user_id', auth.userId)
     .maybeSingle();
 
+  if (existingError) return sendError(res, 500, 'Gagal memeriksa siklus budidaya.', existingError.message);
   if (!existing) {
     return sendError(res, 404, 'Siklus budidaya tidak ditemukan.');
+  }
+
+  let previousActiveIds: string[] = [];
+  if (parsed.data.status === 'active') {
+    const { data: activeCycles, error: activeError } = await adminClient
+      .from('crop_cycles')
+      .select('id')
+      .eq('farm_id', existing.farm_id)
+      .eq('status', 'active')
+      .neq('id', cycleId);
+    if (activeError) return sendError(res, 500, 'Gagal memeriksa siklus aktif.', activeError.message);
+    previousActiveIds = (activeCycles || []).map((cycle) => cycle.id);
+    if (previousActiveIds.length > 0) {
+      const { error: closeError } = await adminClient
+        .from('crop_cycles')
+        .update({ status: 'completed' })
+        .in('id', previousActiveIds);
+      if (closeError) return sendError(res, 500, 'Gagal menutup siklus sebelumnya.', closeError.message);
+    }
   }
 
   const { data, error } = await adminClient
@@ -59,6 +79,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     .single();
 
   if (error) {
+    if (previousActiveIds.length > 0) {
+      await adminClient
+        .from('crop_cycles')
+        .update({ status: 'active' })
+        .in('id', previousActiveIds)
+        .eq('status', 'completed');
+    }
     return sendError(res, 500, 'Gagal memperbarui siklus budidaya.', error.message);
   }
   return sendJson(res, 200, { cropCycle: data });

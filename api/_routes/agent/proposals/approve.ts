@@ -133,6 +133,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       );
     }
 
+    const { data: cycleToActivate, error: cycleLookupError } = await adminClient
+      .from('crop_cycles')
+      .select('id, farm_id')
+      .eq('id', proposal.crop_cycle_id)
+      .maybeSingle();
+    if (cycleLookupError) {
+      return sendError(res, 500, 'Gagal memeriksa siklus budidaya.', cycleLookupError.message);
+    }
+
+    if (cycleToActivate?.farm_id) {
+      const { error: closeError } = await adminClient
+        .from('crop_cycles')
+        .update({ status: 'completed' })
+        .eq('farm_id', cycleToActivate.farm_id)
+        .eq('status', 'active')
+        .neq('id', proposal.crop_cycle_id);
+      if (closeError) {
+        return sendError(res, 500, 'Gagal menutup siklus aktif sebelumnya.', closeError.message);
+      }
+    }
+
     await adminClient
       .from('crop_cycles')
       .update({ status: 'active' })
